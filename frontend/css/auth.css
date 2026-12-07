@@ -12,6 +12,7 @@
 .role-option svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .role-option:hover{border-color:#8aaceb;color:#235ac6}
 .role-option.selected{border-color:#2861cf;background:#2861cf;color:#fff;box-shadow:0 5px 12px rgba(40,97,207,.2)}
+.role-option[aria-checked="true"]{border-color:#2861cf;background:#2861cf;color:#fff;box-shadow:0 5px 12px rgba(40,97,207,.2)}
 .role-option:focus-visible,.text-link:focus-visible,.admin-link:focus-visible,.password-toggle:focus-visible{outline:3px solid #91b6fa;outline-offset:2px}
 .login-form{display:flex;flex-direction:column;gap:.55rem}
 .login-field{height:56px;display:flex;flex-direction:row;align-items:center;gap:.75rem;padding:0 .9rem;border:1px solid #dfe5ed;border-radius:14px;background:#fff;transition:border-color .15s,box-shadow .15s}
@@ -24,6 +25,13 @@
 .password-toggle{width:36px;height:36px;flex:0 0 36px;display:grid;place-items:center;border:0;border-radius:9px;background:transparent;color:#79879a;cursor:pointer}
 .password-toggle:hover{background:#f1f5f9}
 .login-links-row{display:flex;justify-content:space-between;align-items:center;margin:-.1rem 0 .3rem}
+.hod-otp-option{display:grid;gap:.55rem;padding:.85rem;border:1px solid #dfe5ed;border-radius:12px;background:#fafcff}
+.hod-otp-option[hidden]{display:none}
+.hod-otp-option h2{margin:0;color:#25334a;font-size:.95rem;font-weight:700}
+.hod-otp-option p{margin:0;color:#69778a;font-size:.82rem}
+.hod-otp-option .login-field{height:46px}
+.hod-otp-option #hod-otp-step{display:grid;gap:.55rem}
+.hod-otp-option #hod-otp-step[hidden]{display:none}
 .text-link,.admin-link{padding:0;border:0;background:none;color:#2861cf;font:inherit;font-weight:650;cursor:pointer}
 .text-link{font-size:.82rem}
 .text-link:hover,.admin-link:hover{text-decoration:underline}

@@ -14,11 +14,6 @@ export async function render(root) {
       return;
     }
     try {
-      const hours = await api(`/attendance/college-hours?campus=${encodeURIComponent(a.section.campus || '')}`);
-      if (!hours.isOpen) {
-        toast(hours.message, 'error');
-        return;
-      }
       const { session, students } = await api('/attendance/sessions', { method: 'POST', body: { subject: a.subject._id, section: a.section._id, term: a.term, date: fd.get('date'), timezoneOffsetMinutes: new Date().getTimezoneOffset(), period: Number(fd.get('period')) } });
       sheet(session, students, a, fd.get('date'));
     } catch (er) { toast(er.message, 'error'); }
@@ -33,7 +28,7 @@ export async function render(root) {
       L.querySelector('#ap').onclick = () => { for (const k in st) st[k] = 'present'; draw(); }; L.querySelector('#aa').onclick = () => { for (const k in st) st[k] = 'absent'; draw(); };
       L.querySelectorAll('[data-id]').forEach(b => b.onclick = () => { st[b.dataset.id] = b.dataset.v; draw(); });
       L.querySelector('#sub').onclick = async ev => {
-        if (!confirm('Submit attendance? Later changes need an approved correction request.')) return; ev.target.disabled = true;
+        if (!confirm('Submit attendance?')) return; ev.target.disabled = true;
         try { await api(`/attendance/sessions/${session._id}/records`, { method: 'POST', body: { records: Object.entries(st).map(([student, status]) => ({ student, status })) } }); toast('Attendance saved'); L.innerHTML = String(html`<div class="alert good">Attendance submitted ${statusBadge('submitted')}</div>`); }
         catch (er) { toast(er.message, 'error'); ev.target.disabled = false; }
       };

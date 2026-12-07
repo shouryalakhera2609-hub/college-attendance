@@ -1,5 +1,5 @@
-const r = require('express').Router(), bcrypt = require('bcrypt'), { z } = require('zod');
-const M = n => require('../models/' + n), U = M('User'), AR = M('AttendanceRecord'), AL = M('AuditLog'), Setting = M('Setting');
+const r = require('express').Router(), bcrypt = require('bcrypt'), crypto = require('crypto'), { z } = require('zod');
+const M = n => require('../models/' + n), U = M('User'), HodId = M('HodId'), HodLoginOtp = M('HodLoginOtp'), AR = M('AttendanceRecord'), AL = M('AuditLog'), Setting = M('Setting');
 const { authenticate } = require('../middleware/authenticate'), authorize = require('../middleware/authorize'), validate = require('../middleware/validate'), { ah, fail, zid, oid, audit } = require('../utils/helpers'), svc = require('../services/attendance.service');
 const excelRows = require('../utils/excel').excelRows;
 const { planClassSync } = require('../utils/classSync');
@@ -8,7 +8,6 @@ const { passwordSchema } = require('../utils/password');
 const { settingKey: collegeHoursSettingKey, getCollegeAttendanceHours, timeToMinutes } = require('../utils/collegeAttendanceHours');
 const ClassUpload = M('ClassUpload');
 const { getAverageAttendanceByStudent } = require('../services/studentAttendance.service');
-const { getHodDepartmentAttendance } = require('../utils/hodDepartmentAttendance');
 r.use(authenticate, authorize('admin'));
 const classUploadKey = campus => `admin-classes-${campus}`;
 async function getCampusDepartments(campus) {
@@ -44,7 +43,7 @@ async function deleteSectionsOnly(sectionIds, session) {
 }
 r.get('/dashboard', ah(async (req, res) => {
   if (!req.user.campus) throw fail(400, 'Sign in with a selected college to view the dashboard.');
-  const [students, faculty, departments, subjects, active, sum, recent] = await Promise.all([U.countDocuments({ role: 'student', campus: req.user.campus }), U.countDocuments({ role: 'hod', campus: req.user.campus, active: true, $or: [{ approvalStatus: 'approved' }, { approvalStatus: { $exists: false } }] }), getCampusDepartments(req.user.campus).then(list => list.length), M('Subject').countDocuments(), U.countDocuments({ active: true, $or: [{ role: { $ne: 'hod' } }, { role: 'hod', approvalStatus: { $ne: 'pending' } }] }), svc.summary({}), AL.find().sort('-createdAt').limit(8).populate('actor', 'name')]);
+  const [students, faculty, departments, subjects, active, sum, recent] = await Promise.all([U.countDocuments({ role: 'student', campus: req.user.campus }), U.countDocuments({ role: 'hod', campus: req.user.campus, active: true }), getCampusDepartments(req.user.campus).then(list => list.length), M('Subject').countDocuments(), U.countDocuments({ active: true }), svc.summary({}), AL.find().sort('-createdAt').limit(8).populate('actor', 'name')]);
   res.json({ success: true, data: { students, faculty, departments, subjects, active, threshold: sum.threshold, overall: sum.overall, subjectStats: sum.subjects, recent } });
 }));
 r.get('/students', ah(async (req, res) => {
@@ -74,72 +73,57 @@ r.get('/active-hods', ah(async (req, res) => {
   if (!req.user.campus) throw fail(400, 'Sign in with a selected college to view active HODs.');
   const hods = await U.find({
     role: 'hod',
-    campus: req.user.campus,
-    $or: [{ approvalStatus: 'approved' }, { approvalStatus: { $exists: false } }]
+    campus: req.user.campus
   })
-    .select('name email instId phone department campus active')
-    .populate('department', 'name')
+    .select('name email instId phone departmentName campus active')
     .sort({ name: 1 })
     .lean();
-  const departmentAttendance = new Map();
-  for (const hod of hods) {
-    const departmentId = String(hod.department?._id || hod.department || '');
-    if (!departmentId) continue;
-    const key = `${hod.campus || ''}:${departmentId}`;
-    if (!departmentAttendance.has(key)) {
-      departmentAttendance.set(key, getHodDepartmentAttendance(hod).then(({ overall }) => overall.percentage));
-    }
-  }
-  const data = await Promise.all(hods.map(async hod => ({
+  const data = hods.map(hod => ({
     id: String(hod._id),
     name: hod.name,
     email: hod.email,
     instId: hod.instId || '',
     phone: hod.phone || '',
     campus: hod.campus || '',
-    department: hod.department?.name || '',
-    departmentAttendance: await departmentAttendance.get(`${hod.campus || ''}:${String(hod.department?._id || hod.department || '')}`) ?? null,
+    department: hod.departmentName || hod.name || '',
     active: hod.active !== false
-  })));
+  }));
   res.json({ success: true, data });
 }));
-const requestStatus = z.enum(['pending', 'approved', 'rejected']);
-r.get('/requests', ah(async (req, res) => {
-  if (!req.user.campus) throw fail(400, 'Sign in with a selected college to view HOD requests.');
-  const parsed = requestStatus.safeParse(req.query.status);
-  if (!parsed.success) throw fail(400, 'Select a valid request status.');
-  const requests = await U.find({
+r.post('/active-hods', validate(z.object({
+  departmentName: z.string().trim().min(1).max(100),
+  instId: z.string().trim().min(1).max(30),
+  password: z.string().min(1).max(128)
+}).strict()), ah(async (req, res) => {
+  if (!req.user.campus) throw fail(400, 'Sign in with a selected college to create HOD accounts.');
+  const departmentName = req.body.departmentName.trim();
+
+  const instId = req.body.instId.trim().toLowerCase();
+  if (await U.exists({ instId }) || await HodId.exists({ instId })) throw fail(409, 'This HOD ID is already in use.');
+  const hod = await U.create({
+    name: departmentName,
+    email: `hod-${crypto.randomUUID()}@accounts.invalid`,
+    instId,
+    passwordHash: await bcrypt.hash(req.body.password, 12),
     role: 'hod',
     campus: req.user.campus,
-    approvalStatus: parsed.data
-  })
-    .select('name email instId department campus approvalStatus createdAt')
-    .populate('department', 'name code')
-    .sort({ createdAt: 1 })
-    .lean();
-  res.json({ success: true, data: requests.map(request => ({ ...request, id: String(request._id), _id: undefined })) });
-}));
-r.patch('/requests/:id', validate(z.object({ decision: z.enum(['approved', 'rejected']) }).strict()), ah(async (req, res) => {
-  if (!req.user.campus) throw fail(400, 'Sign in with a selected college to review HOD requests.');
-  const request = await U.findOneAndUpdate(
-    { _id: oid(req.params.id), role: 'hod', campus: req.user.campus, approvalStatus: 'pending' },
-    {
-      $set: { approvalStatus: req.body.decision, active: req.body.decision === 'approved' },
-      $inc: { tokenVersion: 1 }
-    },
-    { new: true, runValidators: true }
-  );
-  if (!request) throw fail(404, 'Pending HOD request not found in your college.');
-  audit(req, `hod.request.${req.body.decision}`, 'User', request._id, { approvalStatus: 'pending' }, { approvalStatus: request.approvalStatus });
-  res.json({ success: true, data: { id: String(request._id), approvalStatus: request.approvalStatus } });
+    departmentName,
+    active: true
+  });
+  audit(req, 'user.create', 'User', hod._id, null, {
+    role: hod.role,
+    campus: hod.campus,
+    departmentName: hod.departmentName,
+    instId: hod.instId
+  });
+  res.status(201).json({ success: true, data: { id: hod.id, name: hod.name, instId: hod.instId, department: hod.departmentName } });
 }));
 r.patch('/active-hods/:id/status', validate(z.object({ active: z.boolean() }).strict()), ah(async (req, res) => {
   if (!req.user.campus) throw fail(400, 'Sign in with a selected college to manage HODs.');
   const hod = await U.findOne({
     _id: oid(req.params.id),
     role: 'hod',
-    campus: req.user.campus,
-    $or: [{ approvalStatus: 'approved' }, { approvalStatus: { $exists: false } }]
+    campus: req.user.campus
   });
   if (!hod) throw fail(404, 'HOD account not found in your college.');
   const { active } = req.body;
@@ -157,19 +141,194 @@ r.patch('/active-hods/:id/status', validate(z.object({ active: z.boolean() }).st
   });
   res.json({ success: true, data: { id: hod.id, active: hod.active } });
 }));
-r.delete('/active-hods/:id', ah(async (req, res) => {
-  if (!req.user.campus) throw fail(400, 'Sign in with a selected college to manage HODs.');
+r.patch('/active-hods/:id', validate(z.object({
+  departmentName: z.string().trim().min(1).max(100),
+  instId: z.string().trim().min(1).max(30),
+  password: z.string().min(1).max(128).optional()
+}).strict()), ah(async (req, res) => {
+  if (!req.user.campus) throw fail(400, 'Sign in with a selected college to edit HOD accounts.');
   const hod = await U.findOne({
     _id: oid(req.params.id),
     role: 'hod',
-    campus: req.user.campus,
-    active: true,
-    $or: [{ approvalStatus: 'approved' }, { approvalStatus: { $exists: false } }]
+    campus: req.user.campus
   });
-  if (!hod) throw fail(404, 'Active HOD account not found in your college.');
-  const before = { role: hod.role, active: hod.active, campus: hod.campus, department: hod.department };
-  await U.deleteOne({ _id: hod._id });
+  if (!hod) throw fail(404, 'HOD account not found in your college.');
+  if (hod.hodId) throw fail(409, 'Edit this HOD using the HOD ID list so the email and department stay in sync.');
+
+  const departmentName = req.body.departmentName.trim();
+  const instId = req.body.instId.trim().toLowerCase();
+  if (await U.exists({ _id: { $ne: hod._id }, $or: [{ instId }, { email: instId }] })) {
+    throw fail(409, 'This HOD ID is already in use.');
+  }
+  const before = { name: hod.name, instId: hod.instId, department: hod.department, departmentName: hod.departmentName };
+  hod.name = departmentName;
+  hod.instId = instId;
+  hod.department = undefined;
+  hod.departmentName = departmentName;
+  if (req.body.password !== undefined) {
+    hod.passwordHash = await bcrypt.hash(req.body.password, 12);
+    hod.tokenVersion += 1;
+  }
+  await hod.save();
+  audit(req, 'user.update', 'User', hod._id, before, {
+    name: hod.name,
+    instId: hod.instId,
+    departmentName: hod.departmentName,
+    passwordChanged: req.body.password !== undefined
+  });
+  res.json({ success: true, data: { id: hod.id, name: hod.name, instId: hod.instId, department: hod.departmentName } });
+}));
+r.delete('/active-hods/:id', ah(async (req, res) => {
+  if (!req.user.campus) throw fail(400, 'Sign in with a selected college to manage HODs.');
+  let hod, before;
+  const session = await U.startSession();
+  try {
+    await session.withTransaction(async () => {
+      hod = await U.findOne({
+        _id: oid(req.params.id),
+        role: 'hod',
+        campus: req.user.campus,
+        active: true
+      }).session(session);
+      if (!hod) throw fail(404, 'Active HOD account not found in your college.');
+      before = { role: hod.role, active: hod.active, campus: hod.campus, department: hod.department };
+      if (hod.hodId) {
+        await HodLoginOtp.deleteMany({ hodId: hod.hodId }, { session });
+        await HodId.deleteOne({ _id: hod.hodId, campus: req.user.campus }, { session });
+      }
+      await U.deleteOne({ _id: hod._id }, { session });
+    });
+  } finally {
+    await session.endSession();
+  }
   audit(req, 'user.delete', 'User', hod._id, before, null);
+  res.json({ success: true });
+}));
+r.get('/hod-ids', ah(async (req, res) => {
+  if (!req.user.campus) throw fail(400, 'Sign in with a selected college to view HOD IDs.');
+  const rows = await HodId.find({ campus: req.user.campus })
+    .populate('department', 'name code')
+    .sort({ instId: 1 })
+    .lean();
+  res.json({ success: true, data: rows.map(row => ({
+    id: String(row._id),
+    instId: row.instId,
+    departmentId: row.department?._id ? String(row.department._id) : '',
+    department: row.departmentName || row.department?.name || 'Department unavailable'
+  })) });
+}));
+r.post('/hod-ids', validate(z.object({
+  departmentName: z.string().trim().min(1).max(100),
+  instId: z.string().trim().toLowerCase().email().max(254)
+}).strict()), ah(async (req, res) => {
+  if (!req.user.campus) throw fail(400, 'Sign in with a selected college to add HOD IDs.');
+  const departmentName = req.body.departmentName.trim();
+  const instId = req.body.instId.trim().toLowerCase();
+  if (await U.exists({ $or: [{ instId }, { email: instId }] }) || await HodId.exists({ instId })) {
+    throw fail(409, 'This HOD ID is already in use.');
+  }
+  let row;
+  try {
+    row = await HodId.create({
+      campus: req.user.campus,
+      departmentName,
+      instId
+    });
+  } catch (error) {
+    if (error.code === 11000) throw fail(409, 'This HOD ID is already in use.');
+    throw error;
+  }
+  audit(req, 'hod-id.create', 'HodId', row._id, null, {
+    campus: row.campus,
+    departmentName: row.departmentName,
+    instId: row.instId
+  });
+  res.status(201).json({ success: true, data: {
+    id: String(row._id),
+    instId: row.instId,
+    departmentId: '',
+    department: row.departmentName
+  } });
+}));
+r.patch('/hod-ids/:id', validate(z.object({
+  departmentName: z.string().trim().min(1).max(100),
+  instId: z.string().trim().toLowerCase().email().max(254)
+}).strict()), ah(async (req, res) => {
+  if (!req.user.campus) throw fail(400, 'Sign in with a selected college to edit HOD IDs.');
+  const id = oid(req.params.id);
+  const departmentName = req.body.departmentName.trim();
+  const instId = req.body.instId.trim().toLowerCase();
+  let row, before;
+  const session = await HodId.startSession();
+  try {
+    await session.withTransaction(async () => {
+      row = await HodId.findOne({ _id: id, campus: req.user.campus }).session(session);
+      if (!row) throw fail(404, 'HOD ID not found in your college.');
+      const linkedUser = await U.findOne({ hodId: row._id, role: 'hod' }).session(session);
+      const userConflict = await U.exists({
+        ...(linkedUser ? { _id: { $ne: linkedUser._id } } : {}),
+        $or: [{ instId }, { email: instId }]
+      }).session(session);
+      const idConflict = await HodId.exists({ _id: { $ne: row._id }, instId }).session(session);
+      if (userConflict || idConflict) throw fail(409, 'This HOD ID is already in use.');
+
+      before = { campus: row.campus, departmentName: row.departmentName || row.department, instId: row.instId };
+      row.departmentName = departmentName;
+      row.department = undefined;
+      row.instId = instId;
+      await row.save({ session });
+
+      if (linkedUser) {
+        linkedUser.name = `${departmentName} HOD`.slice(0, 100);
+        linkedUser.email = instId;
+        linkedUser.instId = instId;
+        linkedUser.departmentName = departmentName;
+        linkedUser.department = undefined;
+        linkedUser.tokenVersion += 1;
+        await linkedUser.save({ session });
+        await HodLoginOtp.deleteOne({ hodId: row._id }, { session });
+      }
+    });
+  } catch (error) {
+    if (error.code === 11000) throw fail(409, 'This HOD ID is already in use.');
+    throw error;
+  } finally {
+    await session.endSession();
+  }
+  audit(req, 'hod-id.update', 'HodId', row._id, before, {
+    campus: row.campus,
+    departmentName: row.departmentName,
+    instId: row.instId
+  });
+  res.json({ success: true, data: {
+    id: String(row._id),
+    instId: row.instId,
+    departmentId: '',
+    department: row.departmentName
+  } });
+}));
+r.delete('/hod-ids/:id', ah(async (req, res) => {
+  if (!req.user.campus) throw fail(400, 'Sign in with a selected college to delete HOD IDs.');
+  const id = oid(req.params.id);
+  let row;
+  const session = await HodId.startSession();
+  try {
+    await session.withTransaction(async () => {
+      row = await HodId.findOne({ _id: id, campus: req.user.campus }).session(session);
+      if (!row) throw fail(404, 'HOD ID not found in your college.');
+      const linkedUser = await U.findOne({ hodId: row._id, role: 'hod' }).session(session);
+      if (linkedUser) await U.deleteOne({ _id: linkedUser._id, hodId: row._id }, { session });
+      await HodLoginOtp.deleteMany({ hodId: row._id }, { session });
+      await HodId.deleteOne({ _id: row._id, campus: req.user.campus }, { session });
+    });
+  } finally {
+    await session.endSession();
+  }
+  audit(req, 'hod-id.delete', 'HodId', row._id, {
+    campus: row.campus,
+    departmentName: row.departmentName || '',
+    instId: row.instId
+  }, null);
   res.json({ success: true });
 }));
 const wrap = p => p ? [].concat(p) : [];
@@ -487,10 +646,19 @@ r.get('/settings/college-hours', ah(async (req, res) => {
 }));
 const collegeHoursSchema = z.object({
   openTime: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, 'Enter a valid opening time.'),
-  closeTime: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, 'Enter a valid closing time.')
+  closeTime: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, 'Enter a valid closing time.'),
+  lunchStart: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, 'Enter a valid lunch start time.'),
+  lunchEnd: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, 'Enter a valid lunch end time.')
 }).strict().superRefine((value, ctx) => {
   if (timeToMinutes(value.openTime) >= timeToMinutes(value.closeTime)) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['closeTime'], message: 'Closing time must be later than opening time.' });
+  }
+  if (timeToMinutes(value.lunchStart) >= timeToMinutes(value.lunchEnd)) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['lunchEnd'], message: 'Lunch end time must be later than lunch start time.' });
+  }
+  if (timeToMinutes(value.lunchStart) < timeToMinutes(value.openTime)
+    || timeToMinutes(value.lunchEnd) > timeToMinutes(value.closeTime)) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['lunchStart'], message: 'Lunch timing must be within college opening and closing times.' });
   }
 });
 r.put('/settings/college-hours', validate(collegeHoursSchema), ah(async (req, res) => {

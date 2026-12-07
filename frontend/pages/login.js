@@ -38,23 +38,55 @@ export function render(root) {
         </select>
       </div>
       <form id="login-form" class="login-form" novalidate>
-        <label class="login-field" for="identifier"><span class="sr-only">Email address</span><span class="field-icon">${html`<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/></svg>`}</span><input id="identifier" name="identifier" type="email" autocomplete="username" placeholder="Gmail / Email address" aria-describedby="identifier-error" required></label>
-        <small class="field-error" id="identifier-error" hidden></small>
-        <label class="login-field" for="password"><span class="sr-only">Password</span><span class="field-icon">${html`<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3"/></svg>`}</span><input id="password" name="password" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password" aria-describedby="password-error" required><button type="button" class="password-toggle" id="toggle-password" aria-label="Show password" aria-pressed="false">${icon('eye')}</button></label>
-        <small class="field-error" id="password-error" hidden></small>
-        <div class="login-links-row"><span></span><button type="button" class="text-link" id="forgot-link">Forgot Password?</button></div>
+        <div id="student-roster-fields">
+          <label class="login-field" for="student-name"><span class="sr-only">Student full name</span><span class="field-icon">${html`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 21a8 8 0 0 0-16 0M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z"/></svg>`}</span><input id="student-name" type="text" autocomplete="name" placeholder="Student name" aria-label="Student full name" maxlength="100" required></label>
+          <label class="login-field" for="student-enrollment"><span class="sr-only">Enrollment number</span><span class="field-icon">${html`<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10h4M7 14h2m4-4h4m-4 4h4"/></svg>`}</span><input id="student-enrollment" type="text" autocomplete="off" placeholder="Enrollment number" aria-label="Enrollment number" maxlength="30" required></label>
+        </div>
+        <div id="standard-login-fields" hidden>
+          <label class="login-field" for="identifier"><span class="sr-only">Email address or HOD ID</span><span class="field-icon">${html`<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/></svg>`}</span><input id="identifier" name="identifier" type="text" autocomplete="username" placeholder="Email / HOD ID" aria-describedby="identifier-error" required></label>
+          <small class="field-error" id="identifier-error" hidden></small>
+          <label class="login-field" for="password"><span class="sr-only">Password</span><span class="field-icon">${html`<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3"/></svg>`}</span><input id="password" name="password" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password" aria-describedby="password-error" required><button type="button" class="password-toggle" id="toggle-password" aria-label="Show password" aria-pressed="false">${icon('eye')}</button></label>
+          <small class="field-error" id="password-error" hidden></small>
+          <div class="login-links-row"><span></span><button type="button" class="text-link" id="forgot-link">Forgot Password?</button></div>
+        </div>
+        <section class="hod-otp-option" id="hod-otp-option" aria-labelledby="hod-otp-title" hidden>
+          <h2 id="hod-otp-title">HOD login with email</h2>
+          <p>Enter the email saved in the Admin HOD ID list. The code is valid for a limited time.</p>
+          <label class="login-field" for="hod-login-email"><span class="sr-only">HOD email address</span><input id="hod-login-email" type="email" autocomplete="email" placeholder="Enter HOD email" aria-label="HOD email address" required></label>
+          <button class="login-submit" id="hod-request-otp" type="button">Send OTP</button>
+          <div class="login-error" id="hod-login-error" role="alert" hidden></div>
+          <p class="register-status" id="hod-login-status" role="status" hidden></p>
+          <div id="hod-otp-step" hidden>
+            <label class="login-field" for="hod-login-otp"><span class="sr-only">One-time code</span><input id="hod-login-otp" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="Enter 6-digit OTP" aria-label="One-time code" required></label>
+            <button class="login-submit" id="hod-verify-otp" type="button">Verify OTP and Login</button>
+            <button class="text-link" id="hod-resend-otp" type="button">Resend OTP</button>
+          </div>
+        </section>
+        <section class="hod-otp-option" id="faculty-otp-option" aria-labelledby="faculty-otp-title" hidden>
+          <h2 id="faculty-otp-title">Faculty login with email</h2>
+          <p>Enter the email saved in a Faculty ID section. A verification code will be sent to that email.</p>
+          <label class="login-field" for="faculty-login-email"><span class="sr-only">Faculty email address</span><input id="faculty-login-email" type="email" autocomplete="email" placeholder="Enter faculty email" aria-label="Faculty email address" required></label>
+          <button class="login-submit" id="faculty-request-otp" type="button">Send OTP</button>
+          <div class="login-error" id="faculty-login-error" role="alert" hidden></div>
+          <p class="register-status" id="faculty-login-status" role="status" hidden></p>
+          <div id="faculty-otp-step" hidden>
+            <label class="login-field" for="faculty-login-otp"><span class="sr-only">One-time code</span><input id="faculty-login-otp" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="Enter 6-digit OTP" aria-label="One-time code" required></label>
+            <button class="login-submit" id="faculty-verify-otp" type="button">Verify OTP and Login</button>
+            <button class="text-link" id="faculty-resend-otp" type="button">Resend OTP</button>
+          </div>
+        </section>
         <div class="login-error" id="login-error" role="alert" hidden></div>
         <p class="register-status" id="login-status" role="status" hidden></p>
         <button class="login-submit" id="login-submit" type="submit">Login</button>
       </form>
       <footer class="login-footer">
-        <p><span id="register-label">New student?</span> <button type="button" class="text-link" id="register-link">Create an account</button></p>
+        <p hidden><span id="register-label">New student?</span> <button type="button" class="text-link" id="register-link">Create an account</button></p>
         <button type="button" class="admin-link" id="admin-link">Admin Login</button>
       </footer>
     </section>
     <dialog class="auth-dialog registration-dialog" id="hod-register-dialog" aria-labelledby="hod-register-title">
       <div class="dialog-form">
-        <div class="dialog-heading"><h2 id="hod-register-title">HOD Registration</h2><button type="button" class="dialog-close" id="hod-register-close" aria-label="Close">×</button></div>
+        <div class="dialog-heading"><h2 id="hod-register-title">Faculty Registration</h2><button type="button" class="dialog-close" id="hod-register-close" aria-label="Close">×</button></div>
         <form id="hod-register-form" class="register-form" novalidate>
           <div id="staff-register-fields">
             <label for="hod-name">Full name</label><input id="hod-name" name="name" autocomplete="name" maxlength="100" required>
@@ -74,7 +106,7 @@ export function render(root) {
           </div>
           <p class="register-status" id="staff-register-status" role="status" hidden></p>
           <div class="login-error" id="hod-register-error" role="alert" hidden></div>
-          <button class="login-submit" id="hod-register-submit" type="submit">Create HOD account</button>
+          <button class="login-submit" id="hod-register-submit" type="submit">Create Faculty account</button>
         </form>
       </div>
     </dialog>
@@ -137,19 +169,48 @@ export function render(root) {
   const identifier = form.elements.identifier;
   const password = form.elements.password;
   const adminCampus = root.querySelector('#admin-campus');
+  const standardLoginFields = root.querySelector('#standard-login-fields');
+  const studentRosterFields = root.querySelector('#student-roster-fields');
+  const studentNameInput = root.querySelector('#student-name');
+  const studentEnrollmentInput = root.querySelector('#student-enrollment');
+  const hodOtpOption = root.querySelector('#hod-otp-option');
+  const hodOtpStep = root.querySelector('#hod-otp-step');
+  const hodEmail = root.querySelector('#hod-login-email');
+  const hodOtp = root.querySelector('#hod-login-otp');
+  const facultyOtpOption = root.querySelector('#faculty-otp-option');
+  const facultyOtpStep = root.querySelector('#faculty-otp-step');
+  const facultyEmail = root.querySelector('#faculty-login-email');
+  const facultyOtp = root.querySelector('#faculty-login-otp');
+  const loginSubmit = root.querySelector('#login-submit');
+  let otpRequestedFor = '';
+  let facultyOtpRequestedFor = '';
   const setError = (id, text) => msgText(root.querySelector(id), text);
+  let registrationFooter = root.querySelector('.login-footer p');
   const selectRole = role => {
     selectedRole = role;
+    const rosterLogin = role === 'student' && !adminMode;
+    standardLoginFields.hidden = (['hod', 'faculty'].includes(role) && !adminMode) || rosterLogin;
+    studentRosterFields.hidden = !rosterLogin;
+    hodOtpOption.hidden = role !== 'hod' || adminMode;
+    facultyOtpOption.hidden = role !== 'faculty' || adminMode;
+    loginSubmit.hidden = ['hod', 'faculty'].includes(role) && !adminMode;
     setError('#login-error', '');
-    const staffRole = role === 'hod' || role === 'faculty';
-    root.querySelector('#register-label').textContent = staffRole ? `New ${role === 'hod' ? 'HOD' : 'Faculty'}?` : 'New student?';
-    root.querySelector('#register-link').textContent = staffRole ? 'Register' : 'Create an account';
+    msgText(root.querySelector('#login-status'), '');
     root.querySelectorAll('[data-role]').forEach(button => {
       const active = button.dataset.role === role;
       button.classList.toggle('selected', active);
       button.setAttribute('aria-checked', String(active));
       button.tabIndex = active ? 0 : -1;
     });
+    const staffRole = role === 'faculty';
+    const footer = root.querySelector('.login-footer');
+    if (role === 'hod') {
+      registrationFooter?.remove();
+    } else if (registrationFooter) {
+      footer.insertBefore(registrationFooter, footer.querySelector('#admin-link'));
+    }
+    root.querySelector('#register-label').textContent = staffRole ? 'New Faculty?' : 'New student?';
+    root.querySelector('#register-link').textContent = staffRole ? 'Register' : 'Create an account';
   };
 
   root.querySelectorAll('[data-role]').forEach(button => {
@@ -369,12 +430,11 @@ export function render(root) {
     submit.disabled = !registrationOptionsReady || !registrationDepartmentsReady;
   };
   root.querySelector('#register-link').onclick = () => {
-    if (selectedRole === 'hod' || selectedRole === 'faculty') {
+    if (selectedRole === 'hod') return;
+    if (selectedRole === 'faculty') {
       const dialog = root.querySelector('#hod-register-dialog');
-      const department = root.querySelector('#hod-department');
-      const staffTitle = selectedRole === 'hod' ? 'HOD' : 'Faculty';
-      root.querySelector('#hod-register-title').textContent = `${staffTitle} Registration`;
-      root.querySelector('#hod-register-submit').textContent = `Create ${staffTitle} account`;
+      root.querySelector('#hod-register-title').textContent = 'Faculty Registration';
+      root.querySelector('#hod-register-submit').textContent = 'Create Faculty account';
       resetStaffRegistration();
       dialog.showModal();
       return;
@@ -523,7 +583,7 @@ export function render(root) {
     staffOtpStep.hidden = true;
     staffStatus.hidden = true;
     root.querySelector('#hod-register-error').hidden = true;
-    staffSubmit.textContent = `Create ${selectedRole === 'hod' ? 'HOD' : 'Faculty'} account`;
+    staffSubmit.textContent = 'Create Faculty account';
   };
   staffCampusSelect.onchange = loadStaffDepartments;
   root.querySelector('#hod-register-close').onclick = () => hodRegisterDialog.close();
@@ -599,20 +659,15 @@ export function render(root) {
           body: { email: staffRegistrationEmail.value.trim(), otp: staffOtp.value }
         });
         hodRegisterDialog.close();
-        if (user.role === 'hod' || user.role === 'faculty') {
-          const approver = user.role === 'hod' ? 'admin' : 'HOD';
-          msgText(root.querySelector('#login-status'), `${user.role === 'hod' ? 'HOD' : 'Faculty'} account created. Your request is pending ${approver} approval. You can log in after it is approved.`);
-        } else {
-          state.user = user;
-          go(HOME[user.role]);
-        }
+        state.user = user;
+        go(HOME[user.role]);
       }
     } catch (error) {
       registrationError.textContent = error.message;
       registrationError.hidden = false;
     } finally {
       staffSubmit.disabled = false;
-      if (!staffRegistrationPending) staffSubmit.textContent = `Create ${selectedRole === 'hod' ? 'HOD' : 'Faculty'} account`;
+      if (!staffRegistrationPending) staffSubmit.textContent = 'Create Faculty account';
       else if (staffSubmit.textContent !== 'Verify and create account') staffSubmit.textContent = 'Verify and create account';
     }
   };
@@ -677,19 +732,163 @@ export function render(root) {
     root.querySelector('#role-picker').hidden = adminMode;
     root.querySelector('#admin-mode').hidden = !adminMode;
     event.currentTarget.textContent = adminMode ? 'Back to role selection' : 'Admin Login';
-    root.querySelector('#login-submit').textContent = adminMode ? 'Admin Login' : 'Login';
+    loginSubmit.textContent = adminMode ? 'Admin Login' : 'Login';
+    const rosterLogin = selectedRole === 'student' && !adminMode;
+    standardLoginFields.hidden = (!adminMode && ['hod', 'faculty'].includes(selectedRole)) || rosterLogin;
+    studentRosterFields.hidden = !rosterLogin;
+    hodOtpOption.hidden = adminMode || selectedRole !== 'hod';
+    facultyOtpOption.hidden = adminMode || selectedRole !== 'faculty';
+    loginSubmit.hidden = !adminMode && ['hod', 'faculty'].includes(selectedRole);
     setError('#login-error', '');
+  };
+
+  const requestHodOtp = async () => {
+    if (!hodEmail.reportValidity()) return;
+    setError('#hod-login-error', '');
+    msgText(root.querySelector('#hod-login-status'), '');
+    const buttons = [root.querySelector('#hod-request-otp'), root.querySelector('#hod-resend-otp')];
+    buttons.forEach(button => { if (button) button.disabled = true; });
+    const requestButton = root.querySelector('#hod-request-otp');
+    const previousText = requestButton.textContent;
+    requestButton.textContent = 'Sending…';
+    try {
+      const result = await api('/auth/hod/request-otp', {
+        method: 'POST',
+        body: { email: hodEmail.value.trim() }
+      });
+      otpRequestedFor = hodEmail.value.trim().toLowerCase();
+      hodOtp.value = '';
+      hodOtpStep.hidden = false;
+      msgText(root.querySelector('#hod-login-status'), result.message);
+    } catch (error) {
+      setError('#hod-login-error', error.message);
+    } finally {
+      buttons.forEach(button => { if (button) button.disabled = false; });
+      requestButton.textContent = previousText;
+    }
+  };
+
+  const verifyHodOtp = async () => {
+    if (!hodEmail.reportValidity()) return;
+    if (!hodOtp.reportValidity()) return;
+    setError('#hod-login-error', '');
+    msgText(root.querySelector('#hod-login-status'), '');
+    const button = root.querySelector('#hod-verify-otp');
+    button.disabled = true;
+    button.textContent = 'Verifying…';
+    try {
+      const user = await api('/auth/hod/verify-otp', {
+        method: 'POST',
+        body: { email: hodEmail.value.trim(), otp: hodOtp.value.trim() }
+      });
+      state.user = user;
+      go(HOME.hod);
+    } catch (error) {
+      setError('#hod-login-error', error.message);
+    } finally {
+      button.disabled = false;
+      button.textContent = 'Verify OTP and Login';
+    }
+  };
+
+  root.querySelector('#hod-request-otp').onclick = requestHodOtp;
+  root.querySelector('#hod-resend-otp').onclick = requestHodOtp;
+  root.querySelector('#hod-verify-otp').onclick = verifyHodOtp;
+  const requestFacultyOtp = async () => {
+    if (!facultyEmail.reportValidity()) return;
+    setError('#faculty-login-error', '');
+    msgText(root.querySelector('#faculty-login-status'), '');
+    const buttons = [root.querySelector('#faculty-request-otp'), root.querySelector('#faculty-resend-otp')];
+    buttons.forEach(button => { if (button) button.disabled = true; });
+    const requestButton = root.querySelector('#faculty-request-otp');
+    const previousText = requestButton.textContent;
+    requestButton.textContent = 'Sending…';
+    try {
+      const result = await api('/auth/faculty/request-otp', {
+        method: 'POST',
+        body: { email: facultyEmail.value.trim() }
+      });
+      facultyOtpRequestedFor = facultyEmail.value.trim().toLowerCase();
+      facultyOtp.value = '';
+      facultyOtpStep.hidden = false;
+      msgText(root.querySelector('#faculty-login-status'), result.message);
+    } catch (error) {
+      setError('#faculty-login-error', error.message);
+    } finally {
+      buttons.forEach(button => { if (button) button.disabled = false; });
+      requestButton.textContent = previousText;
+    }
+  };
+  const verifyFacultyOtp = async () => {
+    if (!facultyEmail.reportValidity()) return;
+    if (!facultyOtp.reportValidity()) return;
+    setError('#faculty-login-error', '');
+    msgText(root.querySelector('#faculty-login-status'), '');
+    const button = root.querySelector('#faculty-verify-otp');
+    button.disabled = true;
+    button.textContent = 'Verifying…';
+    try {
+      const user = await api('/auth/faculty/verify-otp', {
+        method: 'POST',
+        body: { email: facultyEmail.value.trim(), otp: facultyOtp.value.trim() }
+      });
+      state.user = user;
+      go(HOME.faculty);
+    } catch (error) {
+      setError('#faculty-login-error', error.message);
+    } finally {
+      button.disabled = false;
+      button.textContent = 'Verify OTP and Login';
+    }
+  };
+  root.querySelector('#faculty-request-otp').onclick = requestFacultyOtp;
+  root.querySelector('#faculty-resend-otp').onclick = requestFacultyOtp;
+  root.querySelector('#faculty-verify-otp').onclick = verifyFacultyOtp;
+  facultyEmail.oninput = () => {
+    const currentEmail = facultyEmail.value.trim().toLowerCase();
+    if (facultyOtpRequestedFor && currentEmail !== facultyOtpRequestedFor) {
+      facultyOtpRequestedFor = '';
+      facultyOtp.value = '';
+      facultyOtpStep.hidden = true;
+      msgText(root.querySelector('#faculty-login-status'), '');
+      setError('#faculty-login-error', '');
+    }
+  };
+  hodEmail.oninput = () => {
+    const currentEmail = hodEmail.value.trim().toLowerCase();
+    if (otpRequestedFor && currentEmail !== otpRequestedFor) {
+      otpRequestedFor = '';
+      hodOtp.value = '';
+      hodOtpStep.hidden = true;
+      msgText(root.querySelector('#login-status'), '');
+      setError('#login-error', '');
+    }
   };
 
   form.onsubmit = async event => {
     event.preventDefault();
+    if (selectedRole === 'hod' && !adminMode) return;
+    if (selectedRole === 'faculty' && !adminMode) return;
     setError('#login-error', '');
     msgText(root.querySelector('#login-status'), '');
-    const errors = validateLogin(identifier.value, password.value);
-    if (identifier.value && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identifier.value.trim())) errors.identifier = 'Enter a valid email address';
-    setError('#identifier-error', errors.identifier || '');
-    setError('#password-error', errors.password || '');
-    if (Object.keys(errors).length) return;
+    const rosterLogin = selectedRole === 'student' && !adminMode;
+    if (rosterLogin) {
+      if (!studentNameInput.value.trim()) {
+        setError('#login-error', 'Enter your full name.');
+        studentNameInput.focus();
+        return;
+      }
+      if (!studentEnrollmentInput.value.trim()) {
+        setError('#login-error', 'Enter your enrollment number.');
+        studentEnrollmentInput.focus();
+        return;
+      }
+    } else {
+      const errors = validateLogin(identifier.value, password.value);
+      setError('#identifier-error', errors.identifier || '');
+      setError('#password-error', errors.password || '');
+      if (Object.keys(errors).length) return;
+    }
     if (adminMode && !adminCampus.value) {
       setError('#login-error', 'Select a campus before signing in.');
       adminCampus.focus();
@@ -705,7 +904,13 @@ export function render(root) {
     submit.disabled = true;
     submit.textContent = 'Signing in…';
     try {
-      const user = await login(identifier.value.trim(), password.value, adminMode ? adminCampus.value : undefined);
+      const user = rosterLogin
+        ? await api('/auth/student-roster-login', {
+          method: 'POST',
+          body: { name: studentNameInput.value.trim(), enrollmentNo: studentEnrollmentInput.value.trim() }
+        })
+        : await login(identifier.value.trim(), password.value, adminMode ? adminCampus.value : undefined);
+      if (rosterLogin) state.user = user;
       if (user.role !== expectedRole) {
         try {
           await api('/auth/logout', { method: 'POST' });
@@ -721,8 +926,13 @@ export function render(root) {
       go(HOME[user.role]);
     } catch (error) {
       setError('#login-error', error.message);
-      password.value = '';
-      password.focus();
+      if (rosterLogin) {
+        studentEnrollmentInput.value = '';
+        studentEnrollmentInput.focus();
+      } else {
+        password.value = '';
+        password.focus();
+      }
     } finally {
       submit.disabled = false;
       submit.textContent = adminMode ? 'Admin Login' : 'Login';

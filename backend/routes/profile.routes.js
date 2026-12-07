@@ -7,6 +7,7 @@ const Section = require('../models/Section');
 const Semester = require('../models/Semester');
 const Enrollment = require('../models/Enrollment');
 const { branchMatches } = require('../utils/uploadedSubjects');
+const { attendanceSectionFromEnrollment } = require('../utils/studentRoster');
 r.use(authenticate);
 r.get('/', ah(async (req, res) => {
   const user = await User.findById(req.user._id)
@@ -46,14 +47,17 @@ r.patch('/', validate(editableProfile), ah(async (req, res) => {
   if (!['student', 'faculty', 'hod'].includes(req.user.role)) throw fail(403, 'Profile editing is not available for this account.');
   const data = req.body;
   const student = req.user.role === 'student';
+  const attendanceSection = student
+    ? attendanceSectionFromEnrollment(data.rollNo) || data.attendanceSection
+    : undefined;
   if (student && !studentProfileFields.safeParse(data).success) {
     throw fail(400, 'Provide a roll number, branch, semester, and class.');
   }
   if (!student && (!data.instId || !data.instId.trim())) throw fail(400, 'Employee ID is required.');
-  if (student && ['BIRT', 'BIRTS'].includes(data.campus) && !data.attendanceSection) {
+  if (student && ['BIRT', 'BIRTS'].includes(data.campus) && !attendanceSection) {
     throw fail(400, 'Select an attendance section.');
   }
-  if (student && data.campus === 'BIST' && data.attendanceSection) {
+  if (student && data.campus === 'BIST' && attendanceSection) {
     throw fail(400, 'Attendance section is not required for this college.');
   }
   if (data.instId) {
@@ -104,7 +108,7 @@ r.patch('/', validate(editableProfile), ah(async (req, res) => {
       if (student) {
         user.rollNo = data.rollNo;
         user.branch = data.branch;
-        user.attendanceSection = data.attendanceSection;
+        user.attendanceSection = attendanceSection;
         user.semester = data.semester;
         const enrollment = await Enrollment.findOne({ student: user._id }).sort('-createdAt').session(session);
         const now = new Date();

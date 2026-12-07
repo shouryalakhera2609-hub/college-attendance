@@ -4,9 +4,15 @@ import { download, modal, toast } from '../js/components.js';
 
 const localDate = date => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 const attendanceSectionNames = ['Birt', 'Birts'];
+const attendanceSectionFor = student => {
+  const enrollment = String(student.rollNo || student.instId || '').replace(/[^a-z0-9]/gi, '').toLowerCase();
+  if (enrollment.startsWith('0173')) return 'Birt';
+  if (enrollment.startsWith('05')) return 'Birts';
+  return student.attendanceSection;
+};
 const sortAttendanceStudents = students => [...students].sort((a, b) => {
-  const sectionA = attendanceSectionNames.indexOf(a.attendanceSection);
-  const sectionB = attendanceSectionNames.indexOf(b.attendanceSection);
+  const sectionA = attendanceSectionNames.indexOf(attendanceSectionFor(a));
+  const sectionB = attendanceSectionNames.indexOf(attendanceSectionFor(b));
   const sectionOrder = (sectionA < 0 ? 2 : sectionA) - (sectionB < 0 ? 2 : sectionB);
   if (sectionOrder) return sectionOrder;
   const rollA = String(a.rollNo || '').trim();
@@ -20,10 +26,10 @@ const attendanceStudentGroups = (students, grouped) => grouped
   ? [
       ...attendanceSectionNames.map(section => ({
         section,
-        students: sortAttendanceStudents(students.filter(student => student.attendanceSection === section))
+        students: sortAttendanceStudents(students.filter(student => attendanceSectionFor(student) === section))
       })),
       ...(() => {
-        const ungrouped = students.filter(student => !attendanceSectionNames.includes(student.attendanceSection));
+        const ungrouped = students.filter(student => !attendanceSectionNames.includes(attendanceSectionFor(student)));
         return ungrouped.length ? [{ section: '', students: sortAttendanceStudents(ungrouped) }] : [];
       })()
     ]
@@ -55,15 +61,16 @@ export async function render(root) {
     const historyStudents = sortAttendanceStudents(history.students.map(student => ({
       ...rosterById.get(String(student.id)),
       ...student,
-      attendanceSection: student.attendanceSection || rosterById.get(String(student.id))?.attendanceSection
+      attendanceSection: attendanceSectionFor(student)
+        || attendanceSectionFor(rosterById.get(String(student.id)) || {})
     })));
-    const canEdit = history.isOwner && Date.now() - new Date(history.createdAt).getTime() <= 6 * 60 * 60 * 1000;
+    const canEdit = history.isOwner && Date.now() - new Date(history.createdAt).getTime() <= 24 * 60 * 60 * 1000;
     root.innerHTML = String(html`<div class="card"><p><a href="#/faculty/subject?subject=${encodeURIComponent(catalogId)}">← History</a></p>
       <h2>## ${history.code} · ${history.date} · Lecture ${history.lectureNo || '-'}</h2>
       <p class="muted">Recorded by: ${history.facultyName}${history.facultyPhone ? ` · Mobile: ${history.facultyPhone}` : ''}</p>
       <p class="muted">Present ${history.students.length}/${history.totalStudents ?? roster.length}</p>
-      <div id="history-students">${history.students.length ? html`<div class="student-attendance-list">${renderStudentGroups(historyStudents, groupedByAttendanceSection, student => html`<div class="student-attendance-row"><span>${student.name}${student.rollNo ? ` · ${student.rollNo}` : ''}</span><input type="checkbox" checked disabled aria-label="${student.name} was selected"></div>`)}</div>` : html`<div class="empty"><strong>No students were selected</strong></div>`}</div>
-      ${canEdit ? html`<div class="history-actions"><button class="btn primary" id="edit-history" type="button">Edit</button></div>` : html`<p class="muted">${history.isOwner ? 'Editing is available for 6 hours after saving.' : 'Only the faculty member who recorded this history can edit it.'}</p>`}
+      <div id="history-students">${history.students.length ? html`<div class="student-attendance-list">${renderStudentGroups(historyStudents, groupedByAttendanceSection, student => html`<div class="student-attendance-row student-attendance-check-row"><span>${student.name}${student.rollNo ? ` · ${student.rollNo}` : ''}</span><input type="checkbox" checked disabled aria-label="${student.name} was selected"></div>`)}</div>` : html`<div class="empty"><strong>No students were selected</strong></div>`}</div>
+      ${canEdit ? html`<div class="history-actions"><button class="btn primary" id="edit-history" type="button">Edit</button></div>` : html`<p class="muted">${history.isOwner ? 'Editing is available for 24 hours after saving.' : 'Only the faculty member who recorded this history can edit it.'}</p>`}
     </div>`);
     if (canEdit) {
       root.querySelector('#edit-history').onclick = async event => {
@@ -72,7 +79,7 @@ export async function render(root) {
         try {
           const selected = new Set(history.students.map(student => student.id));
           const studentsRoot = root.querySelector('#history-students');
-          studentsRoot.innerHTML = String(html`${roster.length ? html`<div class="student-attendance-list">${renderStudentGroups(roster, groupedByAttendanceSection, student => html`<label class="student-attendance-row"><span>${student.name}${student.rollNo ? ` · ${student.rollNo}` : ''}</span><input type="checkbox" value="${student.id}" ${selected.has(student.id) ? 'checked' : ''} aria-label="Select ${student.name}"></label>`)}</div>` : html`<div class="empty"><strong>No students found for this subject</strong></div>`}`);
+          studentsRoot.innerHTML = String(html`${roster.length ? html`<div class="student-attendance-list">${renderStudentGroups(roster, groupedByAttendanceSection, student => html`<label class="student-attendance-row student-attendance-check-row"><span>${student.name}${student.rollNo ? ` · ${student.rollNo}` : ''}</span><input type="checkbox" value="${student.id}" ${selected.has(student.id) ? 'checked' : ''} aria-label="Select ${student.name}"></label>`)}</div>` : html`<div class="empty"><strong>No students found for this subject</strong></div>`}`);
           editButton.textContent = 'Save changes';
           editButton.disabled = false;
           editButton.onclick = async saveEvent => {
@@ -104,7 +111,7 @@ export async function render(root) {
   if (selectedDate && /^\d{4}-\d{2}-\d{2}$/.test(selectedDate) && Number.isInteger(selectedLecture) && selectedLecture >= 1 && selectedLecture <= 12) {
     const students = await api(`/faculty/subject-students?subject=${encodeURIComponent(catalogId)}`);
     root.innerHTML = String(html`<div class="card"><h2>${subject.code} · ${selectedDate} · Lecture ${selectedLecture}</h2>
-      ${students.length ? html`<div class="student-attendance-list">${renderStudentGroups(students, groupedByAttendanceSection, student => html`<label class="student-attendance-row"><span>${student.name}${student.rollNo ? ` · ${student.rollNo}` : ''}</span><input type="checkbox" value="${student.id}" aria-label="Select ${student.name}"></label>`)}</div>` : html`<div class="empty"><strong>No students found for this subject</strong><p>Students whose branch and semester show this subject will appear here.</p></div>`}
+      ${students.length ? html`<div class="student-attendance-list">${renderStudentGroups(students, groupedByAttendanceSection, student => html`<label class="student-attendance-row student-attendance-check-row"><span>${student.name}${student.rollNo ? ` · ${student.rollNo}` : ''}</span><input type="checkbox" value="${student.id}" aria-label="Select ${student.name}"></label>`)}</div>` : html`<div class="empty"><strong>No students found for this subject</strong><p>Students whose branch and semester show this subject will appear here.</p></div>`}
       <button class="btn primary" id="save-subject-history" type="button">Save</button>
     </div>`);
     root.querySelector('#save-subject-history').onclick = async event => {
@@ -416,14 +423,6 @@ export async function render(root) {
       const continueButton = event.currentTarget;
       continueButton.disabled = true;
       try {
-        const campus = subject.campus || dashboard.campus;
-        const hours = await api(`/attendance/college-hours?campus=${encodeURIComponent(campus || '')}`);
-        if (!hours.isOpen) {
-          hoursMessage.textContent = hours.message;
-          hoursMessage.hidden = false;
-          continueButton.disabled = false;
-          return;
-        }
         params.set('date', dateInput.value);
         params.set('lectureNo', lectureNo);
         location.hash = `#/faculty/subject?${params.toString()}`;

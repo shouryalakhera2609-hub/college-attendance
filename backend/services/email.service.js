@@ -36,3 +36,17 @@ exports.sendPasswordResetOtp = (email, name, otp, expiryMinutes) => getTransport
   subject: 'Reset your CampusAttend password',
   text: `Hello ${name},\n\nYour CampusAttend password reset code is ${otp}. It expires in ${expiryMinutes} minutes. If you did not request this, you can ignore this email.`
 });
+
+exports.sendHodLoginOtp = (email, departmentName, campus, otp, expiryMinutes) => getTransporter().sendMail({
+  from: process.env.EMAIL_FROM,
+  to: email,
+  subject: 'Your CampusAttend HOD sign-in code',
+  text: `Hello ${departmentName} HOD,\n\nYour sign-in code for the ${campus} campus is ${otp}. It expires in ${expiryMinutes} minutes. If you did not request this, you can ignore this email.`
+});
+
+exports.sendFacultyLoginOtp = (email, name, campus, otp, expiryMinutes) => getTransporter().sendMail({
+  from: process.env.EMAIL_FROM,
+  to: email,
+  subject: 'Your CampusAttend faculty sign-in code',
+  text: `Hello ${name},\n\nYour sign-in code for the ${campus} campus is ${otp}. It expires in ${expiryMinutes} minutes. If you did not request this, you can ignore this email.`
+});

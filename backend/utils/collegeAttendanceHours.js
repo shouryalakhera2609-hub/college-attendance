@@ -13,9 +13,21 @@ async function getCollegeAttendanceHours(campus) {
   const setting = await Setting.findOne({ key: settingKey(campus) }).lean();
   const value = setting?.value;
   if (!value || !TIME_PATTERN.test(value.openTime) || !TIME_PATTERN.test(value.closeTime)) {
-    return { configured: false, openTime: '', closeTime: '' };
+    return { configured: false, openTime: '', closeTime: '', lunchStart: '', lunchEnd: '' };
   }
-  return { configured: true, openTime: value.openTime, closeTime: value.closeTime };
+  const validLunch =
+    TIME_PATTERN.test(value.lunchStart) &&
+    TIME_PATTERN.test(value.lunchEnd) &&
+    timeToMinutes(value.lunchStart) < timeToMinutes(value.lunchEnd) &&
+    timeToMinutes(value.lunchStart) >= timeToMinutes(value.openTime) &&
+    timeToMinutes(value.lunchEnd) <= timeToMinutes(value.closeTime);
+  return {
+    configured: true,
+    openTime: value.openTime,
+    closeTime: value.closeTime,
+    lunchStart: validLunch ? value.lunchStart : '',
+    lunchEnd: validLunch ? value.lunchEnd : ''
+  };
 }
 
 function currentCollegeMinutes(now = new Date()) {
@@ -81,5 +93,6 @@ module.exports = {
   getCollegeAttendanceHours,
   attendanceHoursStatus,
   assertAttendanceWithinCollegeHours,
-  timeToMinutes
+  timeToMinutes,
+  currentCollegeMinutes
 };

@@ -21,20 +21,25 @@ async function assignedFacultyIdsForDepartment(user, campus) {
     department: user.department,
     ...(campus ? { campus } : {})
   }).distinct('_id');
+  let assignedIds = [];
   if (!sections.length) {
-    return U.find({
+    assignedIds = await U.find({
       role: 'faculty',
       department: user.department,
       ...(campus ? { campus } : {})
     }).distinct('_id');
+  } else {
+    assignedIds = await FacultyAssignment.find({ section: { $in: sections } }).distinct('faculty');
+    if (!assignedIds.length) {
+      assignedIds = await U.find({
+        role: 'faculty',
+        department: user.department,
+        ...(campus ? { campus } : {})
+      }).distinct('_id');
+    }
   }
-  const assignedIds = await FacultyAssignment.find({ section: { $in: sections } }).distinct('faculty');
-  if (assignedIds.length) return assignedIds;
-  return U.find({
-    role: 'faculty',
-    department: user.department,
-    ...(campus ? { campus } : {})
-  }).distinct('_id');
+  const hodIds = user.role === 'hod' ? [user._id] : [];
+  return [...new Set([...assignedIds, ...hodIds].map(String))];
 }
 
 function departmentOverall(averageRosterStudents, averageHistories) {
@@ -61,7 +66,7 @@ async function subjectCodesForDepartment({ campus, department, sections, filesBa
   if (!filesBackfilled) await backfillHodFileCampuses();
   const files = await HodFileUpload.find({
     ...(campus ? { campus } : {}),
-    kind: { $ne: 'student-list' }
+    kind: { $nin: ['student-list', 'department-csv', 'training-csv'] }
   }).select('fileName content department').populate('department', 'name').sort('-createdAt').limit(100).lean();
   const sectionSubjects = sections.map(section => uploadedSubjectsFromFiles({
     files,

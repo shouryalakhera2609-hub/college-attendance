@@ -23,6 +23,20 @@ test('attendance stays blocked with an administrator message until college hours
   assert.match(status.message, /Please contact your college administrator/);
 });
 
+test('attendance remains open during configured lunch time', () => {
+  const lunchHours = {
+    configured: true,
+    openTime: '09:00',
+    closeTime: '17:00',
+    lunchStart: '13:00',
+    lunchEnd: '14:00'
+  };
+  assert.equal(attendanceHoursStatus(lunchHours, new Date('2026-11-09T07:29:00Z')).isOpen, true);
+  assert.equal(attendanceHoursStatus(lunchHours, new Date('2026-11-09T07:30:00Z')).isOpen, true);
+  assert.equal(attendanceHoursStatus(lunchHours, new Date('2026-11-09T08:29:00Z')).isOpen, true);
+  assert.equal(attendanceHoursStatus(lunchHours, new Date('2026-11-09T08:30:00Z')).isOpen, true);
+});
+
 test('college time parsing rejects invalid values', () => {
   assert.equal(timeToMinutes('09:00'), 540);
   assert.equal(timeToMinutes('17:00'), 1020);

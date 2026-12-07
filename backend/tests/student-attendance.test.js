@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { mergeFacultySubjectHistory, overallAttendancePercentage } = require('../utils/studentAttendance');
+const { mergeFacultySubjectHistory, overallAttendancePercentage, studentDashboardReportData } = require('../utils/studentAttendance');
 
 test('faculty subject history contributes present and absent classes to student summaries', () => {
   const summary = {
@@ -90,4 +90,36 @@ test('overall student attendance combines dashboard records and uploaded-subject
 
   assert.equal(percentage, 50);
   assert.equal(overallAttendancePercentage({ studentId: 'student-1' }), null);
+});
+
+test('student report data matches dashboard totals and includes uploaded and recorded subjects', () => {
+  const report = studentDashboardReportData({
+    overall: { present: 5, absent: 5, percentage: 50 },
+    recent: [{ date: '2026-12-01', status: 'present', subject: { code: 'CS501' } }],
+    subjects: [
+      { code: 'CS501', name: 'TOC', present: 2, absent: 1, total: 3 },
+      { code: 'TR101', name: 'Training', trainingLecture: true, present: 3, absent: 4, total: 7 }
+    ]
+  }, [
+    { code: 'CS501', name: 'Theory of Computation', totalClasses: 3 },
+    { code: 'UP101', name: 'Uploaded only', totalClasses: 0 }
+  ], {
+    name: 'Asha Patel',
+    rollNo: 'EN-01'
+  });
+
+  assert.deepEqual(report.student, {
+    name: 'Asha Patel',
+    rollNo: 'EN-01',
+    averageAttendance: 50,
+    totalAttended: 5,
+    attendedBySubject: { cs501: 2, tr101: 3 },
+    absentBySubject: { cs501: 1, tr101: 4 },
+    recent: [{ date: '2026-12-01', status: 'present', subject: { code: 'CS501' } }]
+  });
+  assert.deepEqual(report.subjects.map(subject => [subject.code, subject.totalClasses]), [
+    ['CS501', 3],
+    ['UP101', 0],
+    ['TR101', 7]
+  ]);
 });

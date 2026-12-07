@@ -1,4 +1,26 @@
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1rem}
+.student-sheet-summary{display:flex;flex-direction:column;gap:.25rem;margin-bottom:1.25rem;color:#666}
+.student-sheet-summary p{margin:0;font-size:1.1rem;font-weight:600}
+.student-sheet-summary p strong{color:#555}
+.student-sheet-summary p b{font-weight:500}
+.student-sheet-summary>small{margin-top:.25rem;color:var(--muted)}
+.hod-student-report{margin:0 0 1rem;padding:1rem;border:1px solid var(--line);border-radius:var(--r);background:#fff}
+.hod-student-report-name{display:flex;align-items:baseline;justify-content:space-between;gap:1rem;margin:0 0 .75rem;color:#173e55}
+.hod-student-report-name small{color:var(--muted);font-size:.85rem;font-weight:500}
+.student-name-link{padding:0;border:0;background:transparent;color:var(--accent);font:inherit;text-align:left;text-decoration:underline;cursor:pointer}
+.student-sheet-filters{display:flex;gap:.5rem;margin-top:.35rem}
+.student-sheet-filter{padding:0;border:0;background:transparent;color:var(--accent);font:inherit;text-decoration:underline;cursor:pointer}
+.student-sheet-filter[aria-pressed=true]{font-weight:700}
+.student-sheet-title{display:table;margin:0 0 .65rem;padding:0 0 .35rem;border-bottom:4px solid #edc94e;color:#173e55}
+.student-subject-sheet .tbl-wrap{border:1px solid #9aa8ad}
+.student-subject-sheet table{min-width:700px}
+.student-subject-sheet th,.student-subject-sheet td{padding:.65rem .5rem;border:1px solid #aeb8bb;white-space:normal}
+.student-subject-sheet th{background:#457f99;color:#fff;font-size:.92rem;font-weight:600;vertical-align:top}
+.student-subject-sheet td{text-align:center}
+.student-subject-sheet td:first-child{width:38%;min-width:180px;background:#86e887;color:#111;text-align:left}
+.student-subject-sheet tbody tr:nth-child(even) td:not(:first-child){background:#f0f0f0}
+.student-subject-sheet td:first-child a{color:inherit;text-decoration:none}
+.student-subject-sheet td:first-child a:hover{text-decoration:underline}
 .stat{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:1rem 1.2rem;display:flex;flex-direction:column;gap:.2rem}.stat span{color:var(--muted);font-size:.85rem}.stat strong{font-size:1.7rem}.stat.good strong{color:var(--good)}.stat.bad strong{color:var(--bad)}.stat.warn strong{color:var(--warn)}
 .stat-link{color:inherit;text-align:left;font:inherit;cursor:pointer;transition:border-color .15s,box-shadow .15s}.stat-link:hover,.stat-link:focus-visible{border-color:var(--accent);box-shadow:0 0 0 2px rgba(37,99,235,.12)}.stat-link:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .attendance-filter{width:100%;font:inherit;color:inherit;text-align:left;cursor:pointer;transition:border-color .15s,box-shadow .15s}.attendance-filter:hover,.attendance-filter[aria-pressed=true]{border-color:var(--accent);box-shadow:0 0 0 2px rgba(37,99,235,.12)}.attendance-filter:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -6,10 +28,16 @@
 .subject-history-toolbar{display:grid;grid-template-columns:1fr auto 1fr}.subject-history-toolbar h3{justify-self:start}.subject-history-toolbar>#subject-history-month-view{justify-self:center}.subject-history-toolbar>button:last-child{justify-self:end}
 .attendance-history-search{width:100%;margin-bottom:.75rem}
 .grid{display:grid;gap:1rem}.hero{grid-template-columns:260px 1fr}.two{grid-template-columns:1fr 1fr}
+.two.hod-dashboard-actions{grid-template-columns:repeat(2,minmax(0,1fr))}
+.hod-dashboard-actions .btn{width:100%}
 .subjects{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:1rem}.subj{display:flex;flex-direction:column;gap:.3rem;margin-bottom:.6rem}.subj>div:first-child{display:flex;justify-content:space-between}
 .class-attendance-toggle{display:flex;align-items:center;justify-content:space-between;gap:1rem;width:100%;margin:0 0 .75rem;padding:0;border:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}.class-attendance-toggle h3{margin:0}.class-attendance-toggle span{color:var(--accent);font-size:.875rem}.class-attendance-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:4px}
 .hod-class-attendance-title{display:flex;align-items:center;gap:.55rem}
+.batch-master-link{padding:0;border:0;background:transparent;color:var(--accent);font:inherit;font-weight:700;text-decoration:underline;text-underline-offset:2px;cursor:pointer}.batch-master-link:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.batch-master-head{align-items:flex-start}.batch-master-actions{display:flex;gap:.5rem;flex-wrap:wrap}
+.batch-master-summary{display:inline-flex;min-width:250px;margin-bottom:1rem}.batch-master-summary strong{font-size:1.35rem}
 .student-attendance-list{display:flex;flex-direction:column;margin-top:1rem}.student-attendance-row{display:flex;flex-direction:row;align-items:center;gap:.75rem;padding:.7rem 0;border-bottom:1px solid var(--line);font-size:1rem}.student-attendance-row input{width:18px;height:18px;margin:0;flex:0 0 auto}
+.student-attendance-check-row{display:grid;grid-template-columns:minmax(0,1fr) 28px;gap:.75rem;align-items:center}.student-attendance-check-row input{justify-self:center}
 .attendance-section-heading{padding:.75rem 0 .35rem;border-bottom:1px solid var(--line);font-size:1.05rem}.attendance-section-row th{background:#edf3ff;color:var(--text);font-size:.95rem;font-weight:700}
 .attendance-count{font-weight:700;white-space:nowrap;color:var(--good)}
 .inline{display:flex;align-items:center;gap:.6rem;min-width:140px}.inline .bar{flex:1}
@@ -42,6 +70,7 @@
 .class-upload-input{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);border:0}
 .file-picker-button{cursor:pointer;align-self:flex-start}
 .csv-preview{max-height:180px;margin:0;padding:.75rem;overflow:auto;border:1px solid var(--line);border-radius:8px;background:#f8fafc;color:#334155;font-size:.78rem;white-space:pre-wrap}
+.department-csv-preview{max-height:60vh;overflow:auto;overflow-wrap:anywhere}
 .class-upload-page{width:100%;max-width:900px;margin:0 auto}
 .class-upload-card{display:flex;flex-direction:column;align-items:flex-start;gap:1rem;padding:1.5rem}
 .class-upload-card h3,.class-upload-card p{margin:0}

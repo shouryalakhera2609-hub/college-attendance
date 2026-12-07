@@ -1,6 +1,7 @@
 import { api } from '../js/api.js';
 import { html } from '../js/utils.js';
 import { download, modal } from '../js/components.js';
+import { studentAttendanceReport } from '../js/student-attendance-report.js';
 
 export async function render(root) {
   const sectionId = new URLSearchParams(location.hash.split('?')[1] || '').get('section');
@@ -12,25 +13,35 @@ export async function render(root) {
   root.innerHTML = String(html`<div class="card"><p class="muted">Loading class students...</p></div>`);
   try {
     const result = await api(`/hod/classes/${encodeURIComponent(sectionId)}/students`);
-    const groups = result.groupedByAttendanceSection
-      ? [
-          ...['Birt', 'Birts'].map(section => ({
-            section,
-            students: result.students.filter(student => student.attendanceSection === section)
-          })),
-          ...(result.students.some(student => !['Birt', 'Birts'].includes(student.attendanceSection))
-            ? [{ section: '', students: result.students.filter(student => !['Birt', 'Birts'].includes(student.attendanceSection)) }]
-            : [])
-        ]
-      : [{ section: '', students: result.students }];
-    const subjects = result.subjects || [];
+    const normalizeCode = code => String(code || '').replace(/[^a-z0-9]/gi, '').toLowerCase();
+    const subjects = [...(result.subjects || [])].sort((a, b) =>
+      Number(Boolean(a.trainingLecture)) - Number(Boolean(b.trainingLecture))
+      || a.code.localeCompare(b.code)
+    );
+    const classAttendanceTotals = rows => rows.reduce((totals, subject) => {
+      const code = normalizeCode(subject.code);
+      for (const student of result.students) {
+        totals.present += student.attendedBySubject?.[code] || 0;
+        totals.absent += student.absentBySubject?.[code] || 0;
+      }
+      return totals;
+    }, { present: 0, absent: 0 });
+    const attendancePercentage = totals => totals.present + totals.absent
+      ? Math.round(totals.present / (totals.present + totals.absent) * 1000) / 10
+      : null;
+    const departmentAttendance = classAttendanceTotals(subjects.filter(subject => !subject.trainingLecture));
+    const trainingAttendance = classAttendanceTotals(subjects.filter(subject => subject.trainingLecture));
     root.innerHTML = String(html`<div class="page-head"><div><p><a href="#/hod/dashboard">← Department Dashboard</a></p><h2>${result.section.name}</h2><p class="muted">${[result.section.branch, result.section.semester].filter(Boolean).join(' · ')}</p></div><button class="btn primary" id="download-class-sheet" type="button">Download sheet</button></div>
-      <section class="card"><div class="page-head"><div><h3>Class Students</h3><p class="muted" id="class-student-count"></p></div><button class="btn" id="minimum-attendance-filter" type="button">Minimum</button></div>
-        ${result.students.length
-          ? html`<div class="tbl-wrap"><table id="class-student-sheet"><thead><tr><th scope="col">Student name</th><th scope="col">Roll no.</th>${subjects.map(subject => html`<th scope="col" title="${subject.name || subject.code}">${subject.code}(${subject.totalClasses || 0})</th>`)}<th scope="col">Total(${result.totalClasses || 0})</th><th scope="col">Average attendance (Min. ${result.threshold}%)</th></tr></thead><tbody id="class-student-rows"></tbody></table></div>`
-          : html`<div class="empty"><strong>No students found in this class.</strong></div>`}
+      <section class="card hod-class-sheet">
+        <div class="student-sheet-summary hod-class-summary">
+          <p><strong>Department attendance (whole class) :</strong> <b>${attendancePercentage(departmentAttendance) == null ? '-' : attendancePercentage(departmentAttendance) + '%'}</b></p>
+          <p><strong>Training lecture attendance (whole class) :</strong> <b>${attendancePercentage(trainingAttendance) == null ? '-' : attendancePercentage(trainingAttendance) + '%'}</b></p>
+        </div>
+        <div class="page-head"><div><h3>Class Students</h3><p class="muted" id="class-student-count"></p></div><button class="btn" id="minimum-attendance-filter" type="button">Minimum</button></div>
+        <div id="class-student-reports"></div>
       </section>`);
     let maximumAttendance = null;
+    let selectedStudentId = null;
     const renderStudents = () => {
       const visibleStudents = result.students.filter(student =>
         maximumAttendance === null || (student.averageAttendance != null && student.averageAttendance <= maximumAttendance)
@@ -38,8 +49,18 @@ export async function render(root) {
       root.querySelector('#class-student-count').textContent = maximumAttendance === null
         ? `${visibleStudents.length} students`
         : `${visibleStudents.length} of ${result.students.length} students · attendance ≤ ${maximumAttendance}%`;
-      const rows = root.querySelector('#class-student-rows');
-      if (!rows) return;
+      const reports = root.querySelector('#class-student-reports');
+      if (!reports) return;
+      const selectedStudent = visibleStudents.find(student => student.id === selectedStudentId);
+      if (selectedStudent) {
+        reports.innerHTML = String(html`<button class="btn sm" id="student-detail-back" type="button">← Back to class students</button>${studentAttendanceReport(selectedStudent, subjects, result.threshold)}`);
+        reports.querySelector('#student-detail-back').onclick = () => {
+          selectedStudentId = null;
+          renderStudents();
+        };
+        return;
+      }
+      selectedStudentId = null;
       const visibleGroups = result.groupedByAttendanceSection
         ? [
             ...['Birt', 'Birts'].map(section => ({
@@ -51,14 +72,23 @@ export async function render(root) {
               : [])
           ]
         : [{ section: '', students: visibleStudents }];
-      rows.innerHTML = visibleStudents.length
-        ? String(html`${visibleGroups.map(group => html`
+      reports.innerHTML = visibleStudents.length
+        ? String(html`<div class="tbl-wrap"><table id="class-student-sheet"><thead><tr>
+            <th scope="col">Student name</th><th scope="col">Roll no.</th>
+            ${subjects.map(subject => html`<th scope="col" title="${subject.name || subject.code}">${subject.code}(${subject.totalClasses || 0})</th>`)}
+            <th scope="col">Total(${result.totalClasses || 0})</th><th scope="col">Average attendance (Min. ${result.threshold}%)</th>
+          </tr></thead><tbody>${visibleGroups.map(group => html`
             ${group.section ? html`<tr class="attendance-section-row"><th scope="rowgroup" colspan="${subjects.length + 4}"><strong>⭐ ${group.section}</strong></th></tr>` : ''}
-            ${group.students.map(student => html`<tr><td>${student.name}</td><td>${student.rollNo || '-'}</td>${subjects.map(subject => {
-              const code = subject.code.replace(/[^a-z0-9]/gi, '').toLowerCase();
-              return html`<td>${student.attendedBySubject?.[code] || 0}</td>`;
-            })}<td>${student.totalAttended || 0}</td><td>${student.averageAttendance == null ? '-' : `${student.averageAttendance}%`}</td></tr>`)}`)}`)
-        : String(html`<tr><td colspan="${subjects.length + 4}">Attendance ${maximumAttendance}% ya usse kam wala koi student nahi hai.</td></tr>`);
+            ${group.students.map(student => html`<tr><td><button class="student-name-link" type="button" data-student="${student.id}">${student.name}</button></td><td>${student.rollNo || '-'}</td>${subjects.map(subject => html`<td>${student.attendedBySubject?.[normalizeCode(subject.code)] || 0}</td>`)}<td>${student.totalAttended || 0}</td><td>${student.averageAttendance == null ? '-' : `${student.averageAttendance}%`}</td></tr>`)}`)}</tbody></table></div>`)
+        : String(html`<div class="empty"><strong>Attendance ${maximumAttendance}% ya usse kam wala koi student nahi hai.</strong></div>`);
+      if (visibleStudents.length) {
+        reports.querySelectorAll('[data-student]').forEach(button => {
+          button.onclick = () => {
+            selectedStudentId = button.dataset.student;
+            renderStudents();
+          };
+        });
+      }
     };
     renderStudents();
     root.querySelector('#minimum-attendance-filter').onclick = () => {
@@ -93,8 +123,20 @@ export async function render(root) {
         if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
         return `"${text.replace(/"/g, '""')}"`;
       };
-      const rows = [...root.querySelectorAll('#class-student-sheet tr')]
-        .map(row => [...row.cells].map(cell => cell.textContent.trim()));
+      const rows = selectedStudentId
+        ? [['Student name', 'Roll no.', 'Subject name', 'Total class held', 'Present count', 'Absent count', 'Average attendance']]
+        : [...root.querySelectorAll('#class-student-sheet tr')].map(row => [...row.cells].map(cell => cell.textContent.trim()));
+      if (selectedStudentId) {
+        root.querySelectorAll('.hod-student-report').forEach(report => {
+          report.querySelectorAll('tbody tr').forEach(row => {
+            rows.push([
+              report.dataset.name,
+              report.dataset.roll,
+              ...[...row.cells].map(cell => cell.textContent.trim())
+            ]);
+          });
+        });
+      }
       const csv = rows.map(row => row.map(csvCell).join(',')).join('\r\n');
       const fileName = `${result.section.name}-master-sheet.csv`.replace(/[<>:"/\\|?*]/g, '-');
       download(new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' }), fileName);

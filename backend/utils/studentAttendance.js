@@ -1,5 +1,41 @@
 const normalizeCode = code => String(code || '').replace(/[^a-z0-9]/gi, '').toLowerCase();
 
+exports.studentDashboardReportData = (summary, uploadedSubjects, student) => {
+  const attendanceByCode = new Map(summary.subjects.map(subject => [normalizeCode(subject.code), subject]));
+  const listedCodes = new Set();
+  const subjects = uploadedSubjects.map(subject => {
+    const key = normalizeCode(subject.code);
+    listedCodes.add(key);
+    const attendance = attendanceByCode.get(key);
+    return {
+      ...subject,
+      totalClasses: subject.totalClasses ?? attendance?.total ?? (attendance?.present || 0) + (attendance?.absent || 0)
+    };
+  });
+  for (const attendance of summary.subjects) {
+    const key = normalizeCode(attendance.code);
+    if (listedCodes.has(key)) continue;
+    subjects.push({
+      code: attendance.code,
+      name: attendance.name || '',
+      ...(attendance.trainingLecture === true ? { trainingLecture: true } : {}),
+      totalClasses: attendance.total ?? (attendance.present || 0) + (attendance.absent || 0)
+    });
+  }
+  return {
+    student: {
+      name: student.name,
+      rollNo: student.rollNo || '',
+      averageAttendance: summary.overall.percentage,
+      totalAttended: summary.overall.present,
+      attendedBySubject: Object.fromEntries(summary.subjects.map(subject => [normalizeCode(subject.code), subject.present || 0])),
+      absentBySubject: Object.fromEntries(summary.subjects.map(subject => [normalizeCode(subject.code), subject.absent || 0])),
+      ...(Array.isArray(summary.recent) ? { recent: summary.recent } : {})
+    },
+    subjects
+  };
+};
+
 exports.mergeFacultySubjectHistory = (summary, histories, uploadedSubjects, studentId) => {
   const uploadedByCode = new Map(uploadedSubjects.map(subject => [normalizeCode(subject.code), subject]));
   const classCountsByCode = new Map();
@@ -41,12 +77,16 @@ exports.mergeFacultySubjectHistory = (summary, histories, uploadedSubjects, stud
         id: uploaded.code,
         code: uploaded.code,
         name: uploaded.name || '-',
+        ...(uploaded.trainingLecture === true ? { trainingLecture: true } : {}),
         present: 0,
         absent: 0,
         excused: 0
       };
       summary.subjects.push(subject);
       subjectsByCode.set(key, subject);
+    } else {
+      const uploaded = uploadedByCode.get(key);
+      if (uploaded?.trainingLecture) subject.trainingLecture = true;
     }
 
     subject.present += totals.present;
@@ -64,6 +104,13 @@ exports.mergeFacultySubjectHistory = (summary, histories, uploadedSubjects, stud
     const attendance = subjectsByCode.get(normalizeCode(subject.code));
     subject.presentClasses = attendance?.present || 0;
   }
+
+  summary.subjects.sort((a, b) => {
+    const aTraining = a.trainingLecture === true || (!a.trainingLecture && /\([tT]\d+\)$/.test(String(a.code || '')));
+    const bTraining = b.trainingLecture === true || (!b.trainingLecture && /\([tT]\d+\)$/.test(String(b.code || '')));
+    if (aTraining !== bTraining) return aTraining ? 1 : -1;
+    return String(a.code || '').localeCompare(String(b.code || ''));
+  });
 
   summary.overall.total = summary.overall.present + summary.overall.absent;
   summary.overall.percentage = summary.overall.total

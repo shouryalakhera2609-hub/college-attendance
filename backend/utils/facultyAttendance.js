@@ -1,3 +1,5 @@
+const { attendanceSectionFromEnrollment } = require('./studentRoster');
+
 exports.averageAttendance = ({ presentTotal, studentTotal, totalDays }) => {
   if (!totalDays || !studentTotal) return null;
   return {
@@ -36,19 +38,26 @@ exports.averageAttendanceBySection = (histories, roster, limit = 3) => {
   const sectionsByRollNo = new Map();
   roster.forEach(student => {
     const rollNo = String(student.rollNo || '').trim().toLowerCase();
-    if (!rollNo) return;
+    const section = attendanceSectionFromEnrollment(student.rollNo || student.instId) || student.attendanceSection;
+    if (!rollNo || !section) return;
     if (!sectionsByRollNo.has(rollNo)) sectionsByRollNo.set(rollNo, new Set());
-    sectionsByRollNo.get(rollNo).add(student.attendanceSection);
+    sectionsByRollNo.get(rollNo).add(section);
   });
+  const sectionFor = student => attendanceSectionFromEnrollment(student?.rollNo || student?.instId)
+    || student?.attendanceSection;
   return Object.fromEntries(['Birt', 'Birts'].map(section => {
-    const sectionSize = roster.filter(student => student.attendanceSection === section).length;
+    const sectionSize = roster.filter(student => sectionFor(student) === section).length;
     if (!recent.length || !sectionSize) return [section, null];
     const presentTotal = recent.reduce((total, history) => total + history.students.filter(student => {
       const currentStudent = rosterById.get(String(student.id));
-      const rollNo = String(student.rollNo || '').trim().toLowerCase();
-      const rollSections = rollNo ? sectionsByRollNo.get(rollNo) : null;
-      const sectionFromRollNo = rollSections?.size === 1 ? [...rollSections][0] : undefined;
-      return (student.attendanceSection || currentStudent?.attendanceSection || sectionFromRollNo) === section;
+      const rollNo = String(student.rollNo || currentStudent?.rollNo || '').trim().toLowerCase();
+      const matchingSections = rollNo ? sectionsByRollNo.get(rollNo) : null;
+      const sectionFromRosterRoll = matchingSections?.size === 1 ? [...matchingSections][0] : undefined;
+      return (attendanceSectionFromEnrollment(student.rollNo || student.instId)
+        || attendanceSectionFromEnrollment(currentStudent?.rollNo || currentStudent?.instId)
+        || sectionFromRosterRoll
+        || student.attendanceSection
+        || currentStudent?.attendanceSection) === section;
     }).length, 0);
     return [section, exports.averageAttendance({
       presentTotal,

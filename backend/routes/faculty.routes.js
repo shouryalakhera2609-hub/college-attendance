@@ -1,9 +1,10 @@
-const r = require('express').Router(), { z } = require('zod'), bcrypt = require('bcrypt'), FA = require('../models/FacultyAssignment'), En = require('../models/Enrollment'), S = require('../models/AttendanceSession'), AR = require('../models/AttendanceRecord'), CR = require('../models/CorrectionRequest'), U = require('../models/User'), AuditLog = require('../models/AuditLog'), Subject = require('../models/Subject'), Section = require('../models/Section'), HodFileUpload = require('../models/HodFileUpload'), FacultySubjectHistory = require('../models/FacultySubjectHistory');
+const r = require('express').Router(), { z } = require('zod'), bcrypt = require('bcrypt'), crypto = require('node:crypto'), FA = require('../models/FacultyAssignment'), En = require('../models/Enrollment'), S = require('../models/AttendanceSession'), AR = require('../models/AttendanceRecord'), CR = require('../models/CorrectionRequest'), U = require('../models/User'), AuditLog = require('../models/AuditLog'), Subject = require('../models/Subject'), Section = require('../models/Section'), HodFileUpload = require('../models/HodFileUpload'), FacultySubjectHistory = require('../models/FacultySubjectHistory');
 const { authenticate } = require('../middleware/authenticate'), authorize = require('../middleware/authorize'), validate = require('../middleware/validate'), { ah, fail, oid, dateIsFuture, sortStudentsByRollNo, sortStudentsByAttendanceSection } = require('../utils/helpers');
-const { uploadedSubjectsFromFiles } = require('../utils/uploadedSubjects');
+const { uploadedSubjectsFromFiles, uploadedBatchSubjectsFromFiles } = require('../utils/uploadedSubjects');
+const { normalizeSubmittedBatch, batchAliases, normalizeRosterValue, parseStudentRosterFile, attendanceSectionFromEnrollment } = require('../utils/studentRoster');
+const { studentIdsByBatch } = require('../utils/hodBatchAttendance');
 const { backfillHodFileCampuses } = require('../utils/hodFileCampus');
 const { averageAttendance, averageRecentAttendance, averageAttendanceBySection } = require('../utils/facultyAttendance');
-const { assertAttendanceWithinCollegeHours } = require('../utils/collegeAttendanceHours');
 const releaseInactiveFacultySubjects = require('../utils/releaseInactiveFacultySubjects');
 r.use(authenticate, authorize('faculty', 'hod'));
 const asg = req => FA.find({ faculty: req.user._id }).populate('subject', 'code name').populate('section', 'name campus');
@@ -45,7 +46,7 @@ async function subjectsForCampus(campus) {
   await backfillHodFileCampuses();
   const [departments, files] = await Promise.all([
     Section.distinct('department', { campus }),
-    HodFileUpload.find({ campus, kind: { $ne: 'student-list' } }).select('fileName content department').populate('department', 'name').sort('-createdAt').limit(100).lean()
+    HodFileUpload.find({ campus, kind: { $nin: ['student-list', 'department-csv', 'training-csv'] } }).select('fileName content department').populate('department', 'name').sort('-createdAt').limit(100).lean()
   ]);
   const databaseSubjects = departments.length ? await Subject.find({ department: { $in: departments } })
     .select('code name department semester')
@@ -80,11 +81,51 @@ async function subjectsForCampus(campus) {
   }
   return [...catalog.values()].sort((a, b) => a.code.localeCompare(b.code));
 }
+async function subjectsForBatch(batch) {
+  const normalizedBatch = normalizeSubmittedBatch(batch);
+  if (!normalizedBatch) return [];
+  await backfillHodFileCampuses();
+  const campuses = ['BIRT', 'BIRTS', 'BIST'];
+  const catalog = new Map();
+  for (const campus of campuses) {
+    const files = await HodFileUpload.find({
+      campus,
+      kind: { $in: ['department-csv', 'training-csv'] }
+    }).select('fileName content department campus kind').populate('department', 'name').sort('-createdAt').limit(100).lean();
+    for (const subject of uploadedBatchSubjectsFromFiles({ files, batches: [normalizedBatch] })) {
+      const catalogId = catalogIdFor(campus, `upload:${subject.code.toLowerCase()}`);
+      if (!catalog.has(catalogId)) catalog.set(catalogId, {
+        id: catalogId,
+        campus,
+        batch: normalizedBatch,
+        code: subject.code,
+        name: subject.name,
+        originalName: subject.originalName || subject.name || subject.code,
+        department: subject.department || '',
+        ...(subject.trainingLecture ? { trainingLecture: true } : {})
+      });
+    }
+  }
+  return [...catalog.values()].sort((a, b) => a.code.localeCompare(b.code));
+}
 async function availableUploadedSubjectCatalogIds(campuses) {
-  const catalogs = await Promise.all([...new Set(campuses.filter(Boolean))].map(subjectsForCampus));
-  return new Set(catalogs.flat()
-    .filter(subject => parseCatalogId(subject.id)?.source.startsWith('upload:'))
-    .map(subject => subject.id));
+  const ids = new Set();
+  await Promise.all([...new Set(campuses.filter(Boolean))].map(async campus => {
+    const [campusCatalog, batchFiles] = await Promise.all([
+      subjectsForCampus(campus),
+      HodFileUpload.find({
+        campus,
+        kind: { $in: ['department-csv', 'training-csv'] }
+      }).select('fileName content department campus kind').populate('department', 'name').sort('-createdAt').limit(100).lean()
+    ]);
+    for (const subject of campusCatalog) {
+      if (parseCatalogId(subject.id)?.source.startsWith('upload:')) ids.add(subject.id);
+    }
+    for (const subject of uploadedBatchSubjectsFromFiles({ files: batchFiles })) {
+      ids.add(catalogIdFor(campus, `upload:${subject.code.toLowerCase()}`));
+    }
+  }));
+  return ids;
 }
 async function facultySubjectOwners(campus, excludeFacultyId) {
   if (!campus) return new Map();
@@ -164,13 +205,133 @@ async function savedSubjectForFaculty(facultyId, catalogId) {
   return subject ? { faculty, subject } : null;
 }
 async function studentsForSavedSubject(faculty, subject) {
+  if (subject.batch) {
+    const batch = normalizeSubmittedBatch(subject.batch);
+    const campus = subject.campus || faculty.campus;
+    if (!batch || !campus) return [];
+    await backfillHodFileCampuses();
+    const [rosterFiles, students] = await Promise.all([
+      HodFileUpload.find({ campus, kind: 'student-list' })
+        .select('fileName content campus department')
+        .sort('-createdAt')
+        .limit(100)
+        .lean(),
+      U.find({ role: 'student', campus, active: true })
+        .select('_id name rollNo instId studentBatches attendanceSection')
+        .sort('name')
+        .lean()
+    ]);
+    const acceptedBatches = new Set(batchAliases(batch));
+    const existingEnrollments = new Set(students.flatMap(student =>
+      [student.rollNo, student.instId].map(normalizeRosterValue).filter(Boolean)
+    ));
+    const studentsByIdentity = new Map();
+    for (const student of students) {
+      const enrollment = normalizeRosterValue(student.rollNo || student.instId);
+      const identity = `${normalizeRosterValue(student.name)}:${enrollment}`;
+      if (!enrollment || identity.startsWith(':')) continue;
+      if (!studentsByIdentity.has(identity)) studentsByIdentity.set(identity, []);
+      studentsByIdentity.get(identity).push(student);
+    }
+    const identitiesToCreate = new Map();
+    const studentsToUpdate = new Map();
+    for (const file of rosterFiles) {
+      let roster;
+      try {
+        roster = parseStudentRosterFile(file);
+      } catch (error) {
+        if (error.status !== 400) throw error;
+        console.warn(`Skipping unreadable student roster "${file.fileName}" for faculty attendance: ${error.message}`);
+        continue;
+      }
+      if (!batchAliases(roster.batch).some(alias => acceptedBatches.has(alias))) continue;
+      for (const entry of roster.entries) {
+        const identity = `${entry.normalizedName}:${entry.normalizedEnrollment}`;
+        const existingMatches = studentsByIdentity.get(identity);
+        if (existingMatches?.length === 1) {
+          const student = existingMatches[0];
+          const section = attendanceSectionFromEnrollment(entry.enrollmentNo);
+          const hasBatch = (student.studentBatches || []).some(studentBatch =>
+            batchAliases(studentBatch).some(alias => acceptedBatches.has(alias))
+          );
+          if (!hasBatch || (section && student.attendanceSection !== section)) {
+            studentsToUpdate.set(String(student._id), {
+              updateOne: {
+                filter: { _id: student._id, role: 'student', active: true },
+                update: {
+                  $addToSet: { studentBatches: roster.batch },
+                  ...(section ? { $set: { attendanceSection: section } } : {})
+                }
+              }
+            });
+          }
+          continue;
+        }
+        if (existingEnrollments.has(entry.normalizedEnrollment)) continue;
+        const creationIdentity = `${campus}:${String(file.department)}:${entry.normalizedEnrollment}`;
+        if (!identitiesToCreate.has(creationIdentity)) {
+          identitiesToCreate.set(creationIdentity, { file, entry, batch: roster.batch });
+          existingEnrollments.add(entry.normalizedEnrollment);
+        }
+      }
+    }
+    const operations = [...studentsToUpdate.values()];
+    if (identitiesToCreate.size) {
+      const passwordHash = await bcrypt.hash(crypto.randomBytes(48).toString('hex'), 12);
+      operations.push(...[...identitiesToCreate.entries()].map(([identity, { file, entry, batch: rosterBatch }]) => {
+        const key = crypto.createHash('sha256').update(identity).digest('hex');
+        return {
+          updateOne: {
+            filter: { email: `roster-${key}@students.invalid` },
+            update: {
+              $setOnInsert: {
+                name: entry.name,
+                email: `roster-${key}@students.invalid`,
+                passwordHash,
+                role: 'student',
+                campus,
+                department: file.department,
+                rollNo: entry.enrollmentNo,
+                attendanceSection: attendanceSectionFromEnrollment(entry.enrollmentNo),
+                rosterBased: true,
+                studentBatches: [rosterBatch]
+              }
+            },
+            upsert: true
+          }
+        };
+      }));
+    }
+    if (operations.length) {
+      await U.bulkWrite(operations, { ordered: false });
+    }
+    const refreshedStudents = operations.length
+      ? await U.find({ role: 'student', campus, active: true })
+        .select('_id name rollNo instId studentBatches attendanceSection')
+        .sort('name')
+        .lean()
+      : students;
+    const idsByBatch = studentIdsByBatch({ batches: [batch], students: refreshedStudents, rosterFiles });
+    const studentIds = idsByBatch.get(batch) || new Set();
+    const matchingStudents = refreshedStudents.filter(student => studentIds.has(String(student._id)));
+    const groupedByAttendanceSection = ['BIRT', 'BIRTS'].includes(campus);
+    const roster = matchingStudents.map(student => ({
+      id: String(student._id),
+      name: student.name,
+      rollNo: student.rollNo || '',
+      ...(groupedByAttendanceSection ? {
+        attendanceSection: attendanceSectionFromEnrollment(student.rollNo || student.instId) || student.attendanceSection
+      } : {})
+    }));
+    return groupedByAttendanceSection ? sortStudentsByAttendanceSection(roster) : sortStudentsByRollNo(roster);
+  }
   const campus = subject.campus || faculty.campus;
   if (!campus) return [];
   const groupedByAttendanceSection = ['BIRT', 'BIRTS'].includes(faculty.campus) && ['BIRT', 'BIRTS'].includes(campus);
   const campuses = groupedByAttendanceSection ? ['BIRT', 'BIRTS'] : [campus];
   await backfillHodFileCampuses();
   const [filesByCampus, students] = await Promise.all([
-    Promise.all(campuses.map(campusName => HodFileUpload.find({ campus: campusName, kind: { $ne: 'student-list' } })
+    Promise.all(campuses.map(campusName => HodFileUpload.find({ campus: campusName, kind: { $nin: ['student-list', 'department-csv', 'training-csv'] } })
       .select('fileName content department campus')
       .populate('department', 'name')
       .sort('-createdAt')
@@ -207,13 +368,33 @@ async function studentsForSavedSubject(faculty, subject) {
     id: String(student._id),
     name: student.name,
     rollNo: student.rollNo || '',
-    ...(groupedByAttendanceSection ? { attendanceSection: student.attendanceSection } : {})
+    ...(groupedByAttendanceSection ? {
+      attendanceSection: attendanceSectionFromEnrollment(student.rollNo || student.instId) || student.attendanceSection
+    } : {})
   }));
   return groupedByAttendanceSection ? sortStudentsByAttendanceSection(roster) : sortStudentsByRollNo(roster);
 }
 r.get('/subject-catalog', ah(async (req, res) => {
-  const query = z.object({ campus: z.enum(['BIRT', 'BIRTS', 'BIST']).optional() }).strict().safeParse(req.query);
-  if (!query.success) throw fail(400, 'Select a valid college.');
+  const query = z.object({
+    campus: z.enum(['BIRT', 'BIRTS', 'BIST']).optional(),
+    batch: z.string().trim().min(1).max(20).optional()
+  }).strict().safeParse(req.query);
+  if (!query.success) throw fail(400, 'Enter a batch name or select a valid college.');
+  if (query.data.batch) {
+    const catalog = await subjectsForBatch(query.data.batch);
+    const owners = new Map();
+    for (const campus of [...new Set(catalog.map(subject => subject.campus))]) {
+      const campusOwners = await facultySubjectOwners(campus, req.user._id);
+      for (const [catalogId, members] of campusOwners) {
+        if (catalog.some(subject => subject.id === catalogId)) owners.set(catalogId, members);
+      }
+    }
+    res.json({ success: true, data: catalog.map(subject => ({
+      ...subject,
+      assignedTo: owners.get(subject.id) || []
+    })) });
+    return;
+  }
   const campus = subjectCampusForFaculty(req.user.campus, query.data.campus);
   const [catalog, owners] = await Promise.all([
     subjectsForCampus(campus),
@@ -279,16 +460,15 @@ r.put('/subject-history/:id', validate(z.object({
 }).strict()), ah(async (req, res) => {
   const saved = await savedSubjectForFaculty(req.user._id, req.body.subject);
   if (!saved) throw fail(404, 'Subject not found in your saved subjects.');
-  await assertAttendanceWithinCollegeHours(saved.subject.campus || saved.faculty.campus);
   const history = await FacultySubjectHistory.findOne({
     _id: oid(req.params.id),
     faculty: req.user._id,
     catalogId: req.body.subject
   });
   if (!history) throw fail(404, 'Subject history not found.');
-  const editWindowMs = 6 * 60 * 60 * 1000;
+  const editWindowMs = 24 * 60 * 60 * 1000;
   if (Date.now() - history.createdAt.getTime() > editWindowMs) {
-    throw fail(403, 'This history can only be edited within 6 hours of saving.');
+    throw fail(403, 'This history can only be edited within 24 hours of saving.');
   }
   const roster = await studentsForSavedSubject(saved.faculty, saved.subject);
   const rosterById = new Map(roster.map(student => [student.id, student]));
@@ -328,7 +508,6 @@ r.post('/subject-history', validate(z.object({
   }
   const saved = await savedSubjectForFaculty(req.user._id, req.body.subject);
   if (!saved) throw fail(404, 'Subject not found in your saved subjects.');
-  await assertAttendanceWithinCollegeHours(saved.subject.campus || saved.faculty.campus);
   const roster = await studentsForSavedSubject(saved.faculty, saved.subject);
   const rosterById = new Map(roster.map(student => [student.id, student]));
   const selectedIds = [...new Set(req.body.students)];
@@ -356,8 +535,72 @@ r.post('/subject-history', validate(z.object({
 }));
 r.put('/my-subjects', validate(z.object({
   campus: z.enum(['BIRT', 'BIRTS', 'BIST']).optional(),
+  batch: z.string().trim().min(1).max(20).optional(),
   subjects: z.array(z.string().min(1).max(100)).max(500)
 }).strict()), ah(async (req, res) => {
+  if (req.body.batch) {
+    const batch = normalizeSubmittedBatch(req.body.batch);
+    if (!batch) throw fail(400, 'Enter a valid batch name.');
+    const subjects = [...new Set(req.body.subjects)];
+    const allowed = await subjectsForBatch(batch);
+    const allowedSubjects = new Map(allowed.map(subject => [subject.id, subject]));
+    if (!subjects.length || subjects.some(subject => !allowedSubjects.has(subject))) {
+      throw fail(422, 'Select subjects from the entered batch subject list.');
+    }
+    const selected = subjects.map(subject => allowedSubjects.get(subject));
+    const user = await U.findById(req.user._id);
+    if (!user) throw fail(404, 'Faculty account not found.');
+    const currentUploaded = (user.savedUploadedSubjects || []).map(subject => {
+      const savedCampus = subject.campus || user.campus;
+      const parsed = parseCatalogId(subject.catalogId);
+      return {
+        ...subject.toObject(),
+        campus: savedCampus,
+        catalogId: parsed?.campus === savedCampus ? subject.catalogId : catalogIdFor(savedCampus, subject.catalogId)
+      };
+    });
+    const currentIds = new Set(currentUploaded.map(subject => subject.catalogId));
+    const conflicts = [];
+    const selectedIds = selected.map(subject => subject.id);
+    const otherFaculty = await U.find({
+      _id: { $ne: user._id },
+      role: { $in: ['faculty', 'hod'] },
+      active: true,
+      'savedUploadedSubjects.catalogId': { $in: selectedIds }
+    }).select('name phone savedUploadedSubjects').lean();
+    for (const subject of selected) {
+      if (currentIds.has(subject.id)) continue;
+      const owners = otherFaculty
+        .filter(member => (member.savedUploadedSubjects || []).some(saved => saved.catalogId === subject.id))
+        .map(member => ({ name: member.name, phone: member.phone || '' }));
+      if (owners.length) conflicts.push({ id: subject.id, code: subject.code, faculty: owners });
+    }
+    if (conflicts.length) {
+      const error = fail(409, 'You cannot add a subject until the faculty member who saved it removes it.');
+      error.details = conflicts;
+      throw error;
+    }
+    const retainedUploaded = currentUploaded.filter(subject => subject.batch !== batch);
+    const selectedUploaded = selected.map(subject => ({
+      catalogId: subject.id,
+      code: subject.code,
+      name: subject.name,
+      originalName: subject.originalName || subject.name || subject.code,
+      department: subject.department,
+      semester: subject.semester,
+      campus: subject.campus,
+      batch
+    }));
+    user.savedUploadedSubjects = [...retainedUploaded, ...selectedUploaded];
+    await user.save();
+    await user.populate({ path: 'savedSubjects', select: 'code name department semester', populate: [{ path: 'department', select: 'name' }, { path: 'semester', select: 'number' }] });
+    const savedSubjects = [
+      ...savedDatabaseSubjectCatalog(user, user.savedSubjects),
+      ...user.savedUploadedSubjects
+    ];
+    res.json({ success: true, data: savedSubjects });
+    return;
+  }
   const campus = subjectCampusForFaculty(req.user.campus, req.body.campus);
   const subjects = [...new Set(req.body.subjects)];
   const allowed = await subjectsForCampus(campus);
@@ -612,7 +855,7 @@ r.get('/dashboard', ah(async (req, res) => {
   ];
   const savedCampuses = [...new Set(savedSubjects.map(subject => subject.campus).filter(Boolean))];
   const savedFiles = savedCampuses.length
-    ? await HodFileUpload.find({ campus: { $in: savedCampuses }, kind: { $ne: 'student-list' } })
+    ? await HodFileUpload.find({ campus: { $in: savedCampuses }, kind: { $nin: ['student-list', 'department-csv', 'training-csv'] } })
       .select('fileName content campus')
       .sort('-createdAt')
       .limit(100)
@@ -641,6 +884,7 @@ r.get('/dashboard', ah(async (req, res) => {
   const recentSectionsBySubject = new Map(await Promise.all(recentSubjectCatalogIds.map(async catalogId => {
     const subject = savedSubjects.find(item => item.catalogId === catalogId);
     if (!subject) return [catalogId, '-'];
+    if (subject.batch) return [catalogId, normalizeSubmittedBatch(subject.batch) || subject.batch];
     const roster = await studentsForSavedSubject(user, subject);
     if (!roster.length) return [catalogId, '-'];
     const enrollments = await En.find({ student: { $in: roster.map(student => student.id) } })
@@ -720,7 +964,7 @@ r.get('/dashboard', ah(async (req, res) => {
       subject.averageByAttendanceSection = averageAttendanceBySection(recentHistory, roster);
     }
   }));
-  res.json({ success: true, data: { subjects: new Set(a.map(x => String(x.subject._id))).size, sections: new Set(a.map(x => String(x.section._id))).size, sessions: await S.countDocuments({ faculty: req.user._id, status: 'submitted' }), pending: await CR.countDocuments({ faculty: req.user._id, status: 'pending' }), savedBy: { name: req.user.name, phone: req.user.phone || '' }, savedSubjects, recent } });
+  res.json({ success: true, data: { subjects: new Set(a.map(x => String(x.subject._id))).size, sections: new Set(a.map(x => String(x.section._id))).size, sessions: await S.countDocuments({ faculty: req.user._id, status: 'submitted' }), savedBy: { name: req.user.name, phone: req.user.phone || '' }, savedSubjects, recent } });
 }));
 r.get('/sections/:sectionId/students', ah(async (req, res) => {
   const section = oid(req.params.sectionId), term = req.query.term ? String(req.query.term) : null;
@@ -729,5 +973,4 @@ r.get('/sections/:sectionId/students', ah(async (req, res) => {
   res.json({ success: true, data: sortStudentsByRollNo(en.map(e => e.student).filter(Boolean)) });
 }));
 r.get('/sessions', ah(async (req, res) => res.json({ success: true, data: await S.find({ faculty: req.user._id }).sort('-date').limit(100).populate('subject', 'code name').populate('section', 'name') })));
-r.get('/correction-requests', ah(async (req, res) => res.json({ success: true, data: await CR.find({ faculty: req.user._id }).sort('-createdAt').limit(100).populate('subject', 'code name').populate('student', 'name rollNo') })));
 module.exports = r;

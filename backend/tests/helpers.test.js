@@ -97,6 +97,23 @@ test('section averages match recreated students by a unique roll number in older
     Birts: { present: 0, total: 1, percentage: 0 }
   });
 });
+test('enrollment prefix takes precedence over an incorrect stored attendance section', () => {
+  const roster = [
+    { id: 'student-1', rollNo: '0173CD241056', attendanceSection: 'Birts' },
+    { id: 'student-2', rollNo: '05CD241056', attendanceSection: 'Birt' }
+  ];
+  const histories = [{
+    date: '2026-11-02',
+    students: [
+      { id: 'student-1', rollNo: '0173CD241056', attendanceSection: 'Birts' },
+      { id: 'student-2', rollNo: '05CD241056', attendanceSection: 'Birt' }
+    ]
+  }];
+  assert.deepStrictEqual(averageAttendanceBySection(histories, roster), {
+    Birt: { present: 1, total: 1, percentage: 100 },
+    Birts: { present: 1, total: 1, percentage: 100 }
+  });
+});
 test('future attendance date check uses the faculty local timezone offset', () => {
   const now = new Date();
   const localNow = new Date(now.getTime() - now.getTimezoneOffset() * 60_000);
@@ -292,6 +309,26 @@ test('student subject list reads subject names and fills blank names from anothe
     semester: 5,
     branch: 'Data Science'
   }), [{ code: 'CD-501', name: 'Data Systems', semester: 5 }]);
+});
+test('student subject list includes training lectures without subject codes', () => {
+  const files = [{
+    fileName: 'subject_list.csv',
+    content: Buffer.from([
+      'Branch,Semester,Subject Code,Subject Name',
+      'CSE-Data Science,5th,,aptitude(t4)',
+      'CSE-Data Science,5th,,communication(t4)',
+      'CSE-Data Science,5th,,dsa(t4)'
+    ].join('\r\n'))
+  }];
+  assert.deepStrictEqual(uploadedSubjectsForStudent({
+    files,
+    semester: 5,
+    branch: 'Data Science'
+  }), [
+    { code: 'aptitude(t4)', name: 'aptitude(t4)', trainingLecture: true, semester: 5 },
+    { code: 'communication(t4)', name: 'communication(t4)', trainingLecture: true, semester: 5 },
+    { code: 'dsa(t4)', name: 'dsa(t4)', trainingLecture: true, semester: 5 }
+  ]);
 });
 test('department campus is inferred only when its class list has one campus', () => {
   assert.strictEqual(inferDepartmentCampus(['BIRT', 'BIRT']), 'BIRT');

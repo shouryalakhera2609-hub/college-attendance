@@ -20,13 +20,7 @@ export async function render(root) {
       <label class="hod-student-search">Search students<input id="admin-student-search" type="search" placeholder="Name, roll number, branch or department"></label>
       <div id="admin-student-results"><div class="empty"><strong>Loading students...</strong></div></div>
     </section>
-    <section class="admin-action-card">
-      <div class="admin-action-icon">${stat('Classes', d.departments, 'good')}</div>
-      <div><span>Manage Classes</span><h3>Upload classes</h3><p>Add department, semester, and section information from a CSV file.</p></div>
-      <button class="btn primary" id="open-classes">Open Manage Classes</button>
-    </section>
   </div>`);
-  root.querySelector('#open-classes').onclick = () => go('/admin/classes');
   root.querySelector('#active-hods').onclick = () => go('/admin/hods');
   const studentList = root.querySelector('#admin-student-list');
   const studentResults = root.querySelector('#admin-student-results');

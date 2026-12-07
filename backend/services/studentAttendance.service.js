@@ -15,12 +15,12 @@ exports.getAverageAttendanceByStudent = async (students, campus) => {
   if (students.some(student => student.semester)) await backfillHodFileCampuses();
   const studentIds = students.map(student => student._id);
   const [files, facultyIds, recordTotals] = await Promise.all([
-    HodFileUpload.find({ campus, kind: { $ne: 'student-list' } })
+    HodFileUpload.find({ campus, kind: { $nin: ['student-list', 'department-csv', 'training-csv'] } })
       .select('fileName content')
       .sort('-createdAt')
       .limit(100)
       .lean(),
-    User.distinct('_id', { role: 'faculty', campus }),
+    User.distinct('_id', { role: { $in: ['faculty', 'hod'] }, campus }),
     AttendanceRecord.aggregate([
       { $match: { student: { $in: studentIds } } },
       {
