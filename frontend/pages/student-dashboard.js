@@ -58,6 +58,7 @@ export async function render(root, { user }) {
       <p><strong>Total attendance :</strong> <b>${o.percentage == null ? '-' : o.percentage + '%'}</b></p>
       <p><strong>Department attendance :</strong> <b>${departmentPercentage == null ? '-' : departmentPercentage + '%'}</b></p>
       <p><strong>Training lecture attendance :</strong> <b>${trainingPercentage == null ? '-' : trainingPercentage + '%'}</b></p>
+      <p><strong>Other attendance :</strong> <b>${d.otherAttendance || 0} lectures</b></p>
       <small>${o.present} / ${o.total} classes attended · Minimum required: ${d.threshold}%</small>
       <div class="student-sheet-filters">${attendanceFilter('Present', o.present, 'present')}${attendanceFilter('Absent', o.absent, 'absent')}</div>
     </div>

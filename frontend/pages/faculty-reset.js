@@ -1,6 +1,6 @@
 import { api } from '../js/api.js';
 import { html } from '../js/utils.js';
-import { toast } from '../js/components.js';
+import { modal, toast } from '../js/components.js';
 
 export async function render(root, { user }) {
   root.innerHTML = String(html`<div class="card">
@@ -8,33 +8,47 @@ export async function render(root, { user }) {
     <div class="alert bad"><strong>This permanently deletes your faculty data from the database.</strong>
       <p>Saved subjects, subject attendance history, attendance sessions and records, and class assignments will be deleted. For each subject saved by you, attendance history entered by every faculty member will also be deleted, resetting that subject's total days and average attendance to zero for everyone. Your faculty account, profile, and student/class master data will remain.</p>
     </div>
-    <form class="form" id="reset-faculty-data">
-      <label>Email address<input name="email" type="email" autocomplete="username" maxlength="254" required></label>
-      <label>Password<input name="password" type="password" autocomplete="current-password" maxlength="128" required></label>
-      <button class="btn danger" type="submit">Reset all faculty data</button>
-    </form>
+    <button class="btn danger" type="button" id="open-reset-confirmation">Reset all faculty data</button>
   </div>`);
-  root.querySelector('#reset-faculty-data').onsubmit = async event => {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const button = form.querySelector('button[type="submit"]');
-    if (!confirm('Permanently delete all your faculty data and assignments? This also deletes every faculty member’s attendance history for subjects saved by you. This cannot be undone.')) return;
-    button.disabled = true;
-    try {
-      await api('/faculty/reset-data', {
-        method: 'DELETE',
-        body: {
-          email: form.elements.namedItem('email').value,
-          password: form.elements.namedItem('password').value,
-          confirmation: 'RESET'
-        }
-      });
-      form.reset();
-      toast('Faculty data and assignments reset');
-      location.hash = '#/faculty/dashboard';
-    } catch (error) {
-      toast(error.message, 'error');
-      button.disabled = false;
-    }
+  root.querySelector('#open-reset-confirmation').onclick = () => {
+    const confirmation = modal({
+      title: 'Confirm faculty data reset',
+      body: html`<form class="form">
+        <p>This permanently deletes your faculty data and every faculty member’s attendance history for subjects saved by you. This cannot be undone.</p>
+        <label>Type <strong>RESET</strong> to confirm<input data-reset-confirmation autocomplete="off" maxlength="10" required></label>
+        <div class="hod-file-actions"><button class="btn" type="button" data-cancel-reset>Cancel</button><button class="btn danger" type="submit" data-confirm-reset disabled>Reset all faculty data</button></div>
+      </form>`
+    });
+    const form = confirmation.el.querySelector('form');
+    const input = form.querySelector('[data-reset-confirmation]');
+    const confirmButton = form.querySelector('[data-confirm-reset]');
+    const updateConfirmButton = () => {
+      confirmButton.disabled = input.value.trim().toUpperCase() !== 'RESET';
+    };
+    form.querySelector('[data-cancel-reset]').onclick = () => confirmation.close();
+    input.addEventListener('input', updateConfirmButton);
+    input.addEventListener('change', updateConfirmButton);
+    input.addEventListener('keyup', updateConfirmButton);
+    updateConfirmButton();
+    requestAnimationFrame(updateConfirmButton);
+    form.onsubmit = async event => {
+      event.preventDefault();
+      if (input.value.trim().toUpperCase() !== 'RESET') return;
+      confirmButton.disabled = true;
+      confirmButton.textContent = 'Resetting...';
+      try {
+        await api('/faculty/reset-data', {
+          method: 'DELETE',
+          body: { confirmation: 'RESET' }
+        });
+        confirmation.close();
+        toast('Faculty data and assignments reset');
+        location.hash = '#/faculty/dashboard';
+      } catch (error) {
+        toast(error.message, 'error');
+        confirmButton.disabled = false;
+        confirmButton.textContent = 'Reset all faculty data';
+      }
+    };
   };
 }

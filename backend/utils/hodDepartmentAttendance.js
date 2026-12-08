@@ -1,8 +1,10 @@
 const U = require('../models/User');
+const Department = require('../models/Department');
 const Section = require('../models/Section');
 const Subject = require('../models/Subject');
 const FacultyAssignment = require('../models/FacultyAssignment');
 const FacultySubjectHistory = require('../models/FacultySubjectHistory');
+const AuditLog = require('../models/AuditLog');
 const HodFileUpload = require('../models/HodFileUpload');
 const { inferDepartmentCampus } = require('./campusForDepartment');
 const { backfillHodFileCampuses } = require('./hodFileCampus');
@@ -16,16 +18,51 @@ async function campusForHod(user) {
   }));
 }
 
+async function hodHistoryOwnerIds({ department, departmentName, campus }) {
+  const departmentId = department?._id || department;
+  const currentHodIds = await U.find({
+    role: 'hod',
+    department: departmentId,
+    ...(campus ? { campus } : {})
+  }).distinct('_id');
+  if (!campus) return currentHodIds;
+
+  if (!departmentName && departmentId) {
+    const departmentRecord = await Department.findById(departmentId).select('name').lean();
+    departmentName = departmentRecord?.name;
+  }
+  const auditQueries = [
+    AuditLog.distinct('entityId', {
+      action: 'user.delete',
+      entity: 'User',
+      'before.role': 'hod',
+      'before.campus': campus,
+      'before.department': departmentId
+    })
+  ];
+  if (departmentName) {
+    auditQueries.push(AuditLog.distinct('entityId', {
+      action: 'hod.login',
+      entity: 'User',
+      'after.campus': campus,
+      'after.departmentName': departmentName
+    }));
+  }
+  const historicalIds = (await Promise.all(auditQueries)).flat();
+  return [...new Set([...currentHodIds, ...historicalIds].map(String))];
+}
+
 async function assignedFacultyIdsForDepartment(user, campus) {
+  const department = user.department?._id || user.department;
   const sections = await Section.find({
-    department: user.department,
+    department,
     ...(campus ? { campus } : {})
   }).distinct('_id');
   let assignedIds = [];
   if (!sections.length) {
     assignedIds = await U.find({
       role: 'faculty',
-      department: user.department,
+      department,
       ...(campus ? { campus } : {})
     }).distinct('_id');
   } else {
@@ -33,12 +70,14 @@ async function assignedFacultyIdsForDepartment(user, campus) {
     if (!assignedIds.length) {
       assignedIds = await U.find({
         role: 'faculty',
-        department: user.department,
+        department,
         ...(campus ? { campus } : {})
       }).distinct('_id');
     }
   }
-  const hodIds = user.role === 'hod' ? [user._id] : [];
+  const hodIds = user.role === 'hod'
+    ? await hodHistoryOwnerIds({ department, departmentName: user.departmentName, campus })
+    : [];
   return [...new Set([...assignedIds, ...hodIds].map(String))];
 }
 
@@ -124,4 +163,10 @@ async function getHodDepartmentAttendance(user, options = {}) {
   };
 }
 
-module.exports = { campusForHod, assignedFacultyIdsForDepartment, departmentOverall, getHodDepartmentAttendance };
+module.exports = {
+  campusForHod,
+  hodHistoryOwnerIds,
+  assignedFacultyIdsForDepartment,
+  departmentOverall,
+  getHodDepartmentAttendance
+};

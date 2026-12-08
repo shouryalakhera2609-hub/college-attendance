@@ -31,6 +31,7 @@ export const studentAttendanceReport = (student, subjects, threshold) => {
       <p><strong>Total attendance :</strong> <b>${student.averageAttendance == null ? '-' : student.averageAttendance + '%'}</b></p>
       <p><strong>Department attendance :</strong> <b>${percentage(departmentAttendance) == null ? '-' : percentage(departmentAttendance) + '%'}</b></p>
       <p><strong>Training lecture attendance :</strong> <b>${percentage(trainingAttendance) == null ? '-' : percentage(trainingAttendance) + '%'}</b></p>
+      <p><strong>Other attendance :</strong> <b>${student.otherAttendance || 0} lectures</b></p>
       <small>${student.totalAttended || 0} classes attended · Minimum required: ${threshold}%</small>
     </div>
     <h4 class="student-sheet-title">Attendance Records Subject Wise</h4>

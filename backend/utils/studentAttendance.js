@@ -1,4 +1,9 @@
 const normalizeCode = code => String(code || '').replace(/[^a-z0-9]/gi, '').toLowerCase();
+const { normalizeRosterValue } = require('./studentRoster');
+const normalizeEnrollment = value => {
+  const normalized = normalizeRosterValue(value);
+  return ['na', 'none', 'null', 'undefined'].includes(normalized) ? '' : normalized;
+};
 
 exports.studentDashboardReportData = (summary, uploadedSubjects, student) => {
   const attendanceByCode = new Map(summary.subjects.map(subject => [normalizeCode(subject.code), subject]));
@@ -28,6 +33,7 @@ exports.studentDashboardReportData = (summary, uploadedSubjects, student) => {
       rollNo: student.rollNo || '',
       averageAttendance: summary.overall.percentage,
       totalAttended: summary.overall.present,
+      otherAttendance: summary.otherAttendance || 0,
       attendedBySubject: Object.fromEntries(summary.subjects.map(subject => [normalizeCode(subject.code), subject.present || 0])),
       absentBySubject: Object.fromEntries(summary.subjects.map(subject => [normalizeCode(subject.code), subject.absent || 0])),
       ...(Array.isArray(summary.recent) ? { recent: summary.recent } : {})
@@ -36,8 +42,9 @@ exports.studentDashboardReportData = (summary, uploadedSubjects, student) => {
   };
 };
 
-exports.mergeFacultySubjectHistory = (summary, histories, uploadedSubjects, studentId) => {
+exports.mergeFacultySubjectHistory = (summary, histories, uploadedSubjects, studentId, studentRollNo) => {
   const uploadedByCode = new Map(uploadedSubjects.map(subject => [normalizeCode(subject.code), subject]));
+  const enrollment = normalizeEnrollment(studentRollNo);
   const classCountsByCode = new Map();
   for (const subject of summary.subjects) {
     classCountsByCode.set(normalizeCode(subject.code), subject.present + subject.absent + subject.excused);
@@ -51,7 +58,10 @@ exports.mergeFacultySubjectHistory = (summary, histories, uploadedSubjects, stud
     if (!subject) continue;
 
     classCountsByCode.set(key, (classCountsByCode.get(key) || 0) + 1);
-    const present = (history.students || []).some(student => String(student.id) === String(studentId));
+    const present = (history.students || []).some(student =>
+      String(student.id) === String(studentId)
+      || (enrollment && normalizeEnrollment(student.rollNo) === enrollment)
+    );
     const totals = totalsByCode.get(key) || { present: 0, absent: 0 };
     totals[present ? 'present' : 'absent'] += 1;
     totalsByCode.set(key, totals);
@@ -112,9 +122,11 @@ exports.mergeFacultySubjectHistory = (summary, histories, uploadedSubjects, stud
     return String(a.code || '').localeCompare(String(b.code || ''));
   });
 
-  summary.overall.total = summary.overall.present + summary.overall.absent;
+  const totalClasses = summary.overall.present + summary.overall.absent;
+  summary.overall.present += summary.otherAttendance || 0;
+  summary.overall.total = totalClasses;
   summary.overall.percentage = summary.overall.total
-    ? Math.round(summary.overall.present / summary.overall.total * 1000) / 10
+    ? Math.min(100, Math.round(summary.overall.present / summary.overall.total * 1000) / 10)
     : null;
   if (summary.recent) {
     summary.recent = [...summary.recent, ...recent]
@@ -124,12 +136,21 @@ exports.mergeFacultySubjectHistory = (summary, histories, uploadedSubjects, stud
   }
 };
 
-exports.overallAttendancePercentage = ({ present = 0, absent = 0, histories = [], uploadedSubjects = [], studentId }) => {
+exports.overallAttendancePercentage = ({
+  present = 0,
+  absent = 0,
+  histories = [],
+  uploadedSubjects = [],
+  studentId,
+  studentRollNo,
+  otherAttendance = 0
+}) => {
   const summary = {
     threshold: 0,
     overall: { present, absent, total: present + absent, percentage: null },
+    otherAttendance,
     subjects: []
   };
-  exports.mergeFacultySubjectHistory(summary, histories, uploadedSubjects, studentId);
+  exports.mergeFacultySubjectHistory(summary, histories, uploadedSubjects, studentId, studentRollNo);
   return summary.overall.percentage;
 };

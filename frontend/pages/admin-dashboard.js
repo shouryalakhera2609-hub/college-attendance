@@ -2,6 +2,7 @@ import { api } from '../js/api.js';
 import { html } from '../js/utils.js';
 import { stat, table, toast } from '../js/components.js';
 import { go } from '../js/router.js';
+import { studentAttendanceReport } from '../js/student-attendance-report.js';
 export async function render(root) {
   const d = await api('/admin/dashboard');
   root.innerHTML = String(html`<div class="admin-home">
@@ -17,7 +18,7 @@ export async function render(root) {
         <button class="btn" id="clear-attendance-filter" type="button" hidden>Show all</button>
       </div>
       <p class="muted">Students without attendance data are excluded from this filter.</p>
-      <label class="hod-student-search">Search students<input id="admin-student-search" type="search" placeholder="Name, roll number, branch or department"></label>
+      <label class="hod-student-search">Search students<input id="admin-student-search" type="search" placeholder="Name, roll number or department"></label>
       <div id="admin-student-results"><div class="empty"><strong>Loading students...</strong></div></div>
     </section>
   </div>`);
@@ -30,6 +31,7 @@ export async function render(root) {
   let students = [];
   let studentsLoaded = false;
   let averageAttendanceThreshold = null;
+  let studentAttendanceDetail = null;
   const renderStudents = () => {
     if (attendanceThreshold.value && !attendanceThreshold.validity.valid) {
       studentResults.innerHTML = String(html`<p class="muted">Enter a whole number from 10 to 80.</p>`);
@@ -42,22 +44,44 @@ export async function render(root) {
         || (student.averageAttendance !== null && student.averageAttendance <= averageAttendanceThreshold)
     );
     const filtered = attendanceMatches.filter(student =>
-      [student.name, student.rollNo, student.branch, student.department?.name, student.email]
+      [student.name, student.rollNo, student.department?.name]
         .some(value => String(value || '').toLowerCase().includes(query))
     );
     const count = averageAttendanceThreshold === null
       ? `Showing ${filtered.length} of ${students.length} students`
       : `${attendanceMatches.length} students have average attendance at or below ${averageAttendanceThreshold}% · Showing ${filtered.length}`;
+    if (studentAttendanceDetail) {
+      studentResults.innerHTML = String(html`<button class="btn sm" id="admin-student-detail-back" type="button">← Back to students</button>${studentAttendanceReport(studentAttendanceDetail.student, studentAttendanceDetail.subjects, studentAttendanceDetail.threshold)}`);
+      studentResults.querySelector('#admin-student-detail-back').onclick = () => {
+        studentAttendanceDetail = null;
+        renderStudents();
+      };
+      clearAttendanceFilter.hidden = averageAttendanceThreshold === null;
+      return;
+    }
     studentResults.innerHTML = String(html`<p class="muted">${count}</p>${table([
       { h: 'Roll no.', v: student => student.rollNo || '-' },
-      { h: 'Name', v: student => student.name },
-      { h: 'Email', v: student => student.email },
-      { h: 'Branch', v: student => student.branch || '-' },
+      { h: 'Name', v: student => html`<button class="student-name-link" type="button" data-admin-student-attendance="${student._id}">${student.name}</button>` },
       { h: 'Department', v: student => student.department?.name || '-' },
       { h: 'Average attendance', v: student => student.averageAttendance == null ? '-' : `${student.averageAttendance}%` },
       { h: 'Status', v: student => student.active ? 'Active' : 'Inactive' }
     ], filtered, 'No students match your search.')}`);
     clearAttendanceFilter.hidden = averageAttendanceThreshold === null;
+    studentResults.querySelectorAll('[data-admin-student-attendance]').forEach(button => {
+      button.onclick = async () => {
+        const student = students.find(row => row._id === button.dataset.adminStudentAttendance);
+        if (!student) return;
+        button.disabled = true;
+        try {
+          studentAttendanceDetail = await api(`/admin/students/${encodeURIComponent(student._id)}/attendance`);
+          renderStudents();
+          studentResults.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        } catch (error) {
+          toast(error.message, 'error');
+          button.disabled = false;
+        }
+      };
+    });
   };
   attendanceThreshold.oninput = () => {
     averageAttendanceThreshold = attendanceThreshold.value

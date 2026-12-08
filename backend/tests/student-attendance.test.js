@@ -75,6 +75,40 @@ test('faculty history is included in recent attendance with the matching status'
   assert.equal(summary.recent[0].subject.code, 'CD-501');
 });
 
+test('approved other-attendance lectures increase attended count without increasing total classes', () => {
+  const summary = {
+    otherAttendance: 3,
+    threshold: 75,
+    overall: { present: 2, absent: 1, total: 3, percentage: 66.7 },
+    subjects: []
+  };
+
+  mergeFacultySubjectHistory(summary, [], [], 'student-1');
+
+  assert.equal(summary.overall.present, 5);
+  assert.equal(summary.overall.absent, 1);
+  assert.equal(summary.overall.total, 3);
+  assert.equal(summary.overall.percentage, 100);
+});
+
+test('student history matches an older account using its enrollment number', () => {
+  const summary = {
+    threshold: 75,
+    overall: { present: 0, absent: 0, total: 0, percentage: null },
+    subjects: []
+  };
+
+  mergeFacultySubjectHistory(
+    summary,
+    [{ code: 'CS501', date: '2026-12-01', students: [{ id: 'previous-id', rollNo: '0173CD241056' }] }],
+    [{ code: 'CS501', name: 'Aptitude' }],
+    'current-id',
+    '0173-CD-241056'
+  );
+
+  assert.deepEqual(summary.overall, { present: 1, absent: 0, total: 1, percentage: 100 });
+});
+
 test('overall student attendance combines dashboard records and uploaded-subject history', () => {
   const percentage = overallAttendancePercentage({
     present: 2,
@@ -95,6 +129,7 @@ test('overall student attendance combines dashboard records and uploaded-subject
 test('student report data matches dashboard totals and includes uploaded and recorded subjects', () => {
   const report = studentDashboardReportData({
     overall: { present: 5, absent: 5, percentage: 50 },
+    otherAttendance: 1,
     recent: [{ date: '2026-12-01', status: 'present', subject: { code: 'CS501' } }],
     subjects: [
       { code: 'CS501', name: 'TOC', present: 2, absent: 1, total: 3 },
@@ -113,6 +148,7 @@ test('student report data matches dashboard totals and includes uploaded and rec
     rollNo: 'EN-01',
     averageAttendance: 50,
     totalAttended: 5,
+    otherAttendance: 1,
     attendedBySubject: { cs501: 2, tr101: 3 },
     absentBySubject: { cs501: 1, tr101: 4 },
     recent: [{ date: '2026-12-01', status: 'present', subject: { code: 'CS501' } }]

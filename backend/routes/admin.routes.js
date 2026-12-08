@@ -8,6 +8,8 @@ const { passwordSchema } = require('../utils/password');
 const { settingKey: collegeHoursSettingKey, getCollegeAttendanceHours, timeToMinutes } = require('../utils/collegeAttendanceHours');
 const ClassUpload = M('ClassUpload');
 const { getAverageAttendanceByStudent } = require('../services/studentAttendance.service');
+const { getStudentAttendanceData } = require('../services/studentDashboardAttendance.service');
+const { mergeFacultySubjectHistory, studentDashboardReportData } = require('../utils/studentAttendance');
 r.use(authenticate, authorize('admin'));
 const classUploadKey = campus => `admin-classes-${campus}`;
 async function getCampusDepartments(campus) {
@@ -68,6 +70,23 @@ r.get('/students', ah(async (req, res) => {
     averageAttendance: averages.get(String(student._id))
   }));
   res.json({ success: true, data });
+}));
+r.get('/students/:id/attendance', ah(async (req, res) => {
+  if (!req.user.campus) throw fail(400, 'Sign in with a selected college to view student attendance.');
+  const student = await U.findOne({
+    _id: oid(req.params.id),
+    role: 'student',
+    campus: req.user.campus
+  }).select('_id name rollNo instId campus department semester branch studentBatches').lean();
+  if (!student) throw fail(404, 'Student not found in your college.');
+  const { summary, uploadedSubjects, histories } = await getStudentAttendanceData(student);
+  summary.recent = await AR.find({ student: student._id }).sort('-date').limit(6)
+    .populate('subject', 'code name')
+    .populate('session', 'period')
+    .select('date status subject session');
+  mergeFacultySubjectHistory(summary, histories, uploadedSubjects, student._id, student.rollNo || student.instId);
+  const report = studentDashboardReportData(summary, uploadedSubjects, student);
+  res.json({ success: true, data: { ...report, threshold: summary.threshold } });
 }));
 r.get('/active-hods', ah(async (req, res) => {
   if (!req.user.campus) throw fail(400, 'Sign in with a selected college to view active HODs.');

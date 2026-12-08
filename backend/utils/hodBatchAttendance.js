@@ -2,6 +2,10 @@ const { normalizeBatch, normalizeSubmittedBatch, normalizeRosterValue, parseStud
 
 const normalizeCode = value => String(value || '').replace(/[^a-z0-9]/gi, '').toLowerCase();
 const roundOneDecimal = value => Math.round(value * 10) / 10;
+const normalizeEnrollment = value => {
+  const normalized = normalizeRosterValue(value);
+  return normalized === 'na' ? '' : normalized;
+};
 
 const recentForCode = (historiesByCode, code) => (historiesByCode.get(normalizeCode(code)) || [])
   .slice()
@@ -9,10 +13,28 @@ const recentForCode = (historiesByCode, code) => (historiesByCode.get(normalizeC
     || new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime())
   .slice(0, 3);
 
-function averageBatchSubjectAttendance(histories, studentIds) {
+function presentStudentIds(history, studentIds, idsByEnrollment) {
+  const presentIds = new Set();
+  for (const attendee of history.students || []) {
+    const id = String(attendee.id || '');
+    if (studentIds.has(id)) {
+      presentIds.add(id);
+      continue;
+    }
+    const enrollment = normalizeEnrollment(attendee.rollNo);
+    const matches = enrollment && idsByEnrollment.get(enrollment);
+    if (matches?.size === 1) {
+      const [matchedId] = matches;
+      if (studentIds.has(matchedId)) presentIds.add(matchedId);
+    }
+  }
+  return presentIds;
+}
+
+function averageBatchSubjectAttendance(histories, studentIds, idsByEnrollment) {
   if (!studentIds.size || !histories.length) return null;
   const presentTotal = histories.reduce((total, history) =>
-    total + (history.students || []).filter(student => studentIds.has(String(student.id))).length, 0);
+    total + presentStudentIds(history, studentIds, idsByEnrollment).size, 0);
   const studentTotal = studentIds.size * histories.length;
   return {
     present: roundOneDecimal(presentTotal / histories.length),
@@ -61,7 +83,22 @@ function studentIdsByBatch({ batches, students, rosterFiles }) {
   return idsByBatch;
 }
 
-function hodBatchAttendance({ batchData, studentsByBatch, histories, includeAllHistories = false }) {
+function hodBatchAttendance({ batchData, studentsByBatch, histories, students = [], includeAllHistories = false }) {
+  const studentsById = new Map(students.map(student => [String(student._id), student]));
+  const enrollmentIdsByBatch = new Map();
+  for (const [batch, studentIds] of studentsByBatch) {
+    const idsByEnrollment = new Map();
+    for (const studentId of studentIds) {
+      const student = studentsById.get(studentId);
+      for (const value of [student?.rollNo, student?.instId]) {
+        const enrollment = normalizeEnrollment(value);
+        if (!enrollment) continue;
+        if (!idsByEnrollment.has(enrollment)) idsByEnrollment.set(enrollment, new Set());
+        idsByEnrollment.get(enrollment).add(studentId);
+      }
+    }
+    enrollmentIdsByBatch.set(batch, idsByEnrollment);
+  }
   const historiesByCode = new Map();
   for (const history of histories) {
     const key = normalizeCode(history.code);
@@ -80,7 +117,11 @@ function hodBatchAttendance({ batchData, studentsByBatch, histories, includeAllH
     return {
       ...subject,
       totalDays: subjectHistories.length,
-      averagePresent: averageBatchSubjectAttendance(subjectHistories, studentIds)
+      averagePresent: averageBatchSubjectAttendance(
+        subjectHistories,
+        studentIds,
+        enrollmentIdsByBatch.get(subject.batch) || new Map()
+      )
     };
   });
   const batches = batchData.batches.map(name => {
@@ -93,8 +134,9 @@ function hodBatchAttendance({ batchData, studentsByBatch, histories, includeAllH
       if (subject.batch !== name || seenCodes.has(code)) continue;
       seenCodes.add(code);
       const recent = historiesForCode(subject.code);
+      const idsByEnrollment = enrollmentIdsByBatch.get(name) || new Map();
       for (const history of recent) {
-        presentTotal += (history.students || []).filter(student => studentIds.has(String(student.id))).length;
+        presentTotal += presentStudentIds(history, studentIds, idsByEnrollment).size;
         studentTotal += studentIds.size;
       }
     }

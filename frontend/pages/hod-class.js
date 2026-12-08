@@ -74,12 +74,12 @@ export async function render(root) {
         : [{ section: '', students: visibleStudents }];
       reports.innerHTML = visibleStudents.length
         ? String(html`<div class="tbl-wrap"><table id="class-student-sheet"><thead><tr>
-            <th scope="col">Student name</th><th scope="col">Roll no.</th>
+            <th class="col-name" scope="col">Student name</th><th class="col-student-id" scope="col">Roll no.</th>
             ${subjects.map(subject => html`<th scope="col" title="${subject.name || subject.code}">${subject.code}(${subject.totalClasses || 0})</th>`)}
-            <th scope="col">Total(${result.totalClasses || 0})</th><th scope="col">Average attendance (Min. ${result.threshold}%)</th>
+            <th class="col-attendance" scope="col">Total(${result.totalClasses || 0})</th><th class="col-attendance" scope="col">Average attendance (Min. ${result.threshold}%)</th>
           </tr></thead><tbody>${visibleGroups.map(group => html`
             ${group.section ? html`<tr class="attendance-section-row"><th scope="rowgroup" colspan="${subjects.length + 4}"><strong>⭐ ${group.section}</strong></th></tr>` : ''}
-            ${group.students.map(student => html`<tr><td><button class="student-name-link" type="button" data-student="${student.id}">${student.name}</button></td><td>${student.rollNo || '-'}</td>${subjects.map(subject => html`<td>${student.attendedBySubject?.[normalizeCode(subject.code)] || 0}</td>`)}<td>${student.totalAttended || 0}</td><td>${student.averageAttendance == null ? '-' : `${student.averageAttendance}%`}</td></tr>`)}`)}</tbody></table></div>`)
+            ${group.students.map(student => html`<tr><td class="col-name"><button class="student-name-link" type="button" data-student="${student.id}">${student.name}</button></td><td class="col-student-id">${student.rollNo || '-'}</td>${subjects.map(subject => html`<td>${student.attendedBySubject?.[normalizeCode(subject.code)] || 0}</td>`)}<td class="col-attendance">${student.totalAttended || 0}</td><td class="col-attendance">${student.averageAttendance == null ? '-' : `${student.averageAttendance}%`}</td></tr>`)}`)}</tbody></table></div>`)
         : String(html`<div class="empty"><strong>Attendance ${maximumAttendance}% ya usse kam wala koi student nahi hai.</strong></div>`);
       if (visibleStudents.length) {
         reports.querySelectorAll('[data-student]').forEach(button => {

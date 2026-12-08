@@ -28,6 +28,7 @@ const { passwordSchema } = require('../utils/password');
 const { getCollegeAttendanceHours, timeToMinutes, currentCollegeMinutes } = require('../utils/collegeAttendanceHours');
 const { comparePresentLists, selectSecondAttendanceSession } = require('../utils/bunkComparison');
 const { phoneNumberSchema } = require('../utils/phoneNumberSchema');
+const StudentForm = require('../models/StudentForm');
 r.use(authenticate, authorize('hod'), (req, res, next) => req.user.department ? next() : res.status(403).json({ success: false, message: 'No department assigned' }));
 const fileAccessFilter = (user, campus, id) => ({
   ...(id ? { _id: oid(id) } : {}),
@@ -387,7 +388,8 @@ r.get('/dashboard', ah(async (req, res) => {
   const batchAttendance = hodBatchAttendance({
     batchData,
     studentsByBatch,
-    histories: batchHistories
+    histories: batchHistories,
+    students: batchStudents
   });
   let departmentOverall = initialDepartmentOverall;
   const batchStudentIds = new Set([...studentsByBatch.values()].flatMap(ids => [...ids]));
@@ -571,6 +573,7 @@ async function loadBatchAttendanceForDateRange(user, dateRange) {
   return hodBatchAttendance({
     batchData,
     studentsByBatch,
+    students,
     histories,
     includeAllHistories: true
   });
@@ -803,7 +806,7 @@ r.get('/students', ah(async (req, res) => {
   const campus = await campusForHod(req.user);
   if (!campus) return res.json({ success: true, data: [] });
   const students = await U.find({ role: 'student', department: req.user.department, campus })
-    .select('name email rosterBased instId rollNo branch active createdAt semester')
+    .select('name email rosterBased instId rollNo branch active createdAt semester studentBatches')
     .populate('department', 'name')
     .populate('semester', 'number')
     .sort('name')
@@ -859,7 +862,7 @@ r.get('/students/:id/attendance', ah(async (req, res) => {
     .populate('subject', 'code name')
     .populate('session', 'period')
     .select('date status subject session');
-  mergeFacultySubjectHistory(summary, histories, uploadedSubjects, student._id);
+  mergeFacultySubjectHistory(summary, histories, uploadedSubjects, student._id, student.rollNo || student.instId);
   const report = studentDashboardReportData(summary, uploadedSubjects, student);
   res.json({ success: true, data: { ...report, threshold: summary.threshold } });
 }));
@@ -1452,6 +1455,52 @@ r.delete('/subjects/:id', ah(async (req, res) => {
   }
   audit(req, 'hod.subject.delete', 'Subject', id, subject, null);
   res.json({ success: true });
+}));
+r.get('/forms', ah(async (req, res) => {
+  const forms = await StudentForm.find({ hod: req.user._id })
+    .select('studentName name enrollmentNumber semester description readAt status lectureCount createdAt')
+    .sort('-createdAt')
+    .limit(100)
+    .lean();
+  res.json({ success: true, data: forms });
+}));
+r.patch('/forms/:id/read', ah(async (req, res) => {
+  const id = oid(req.params.id);
+  await StudentForm.updateOne(
+    { _id: id, hod: req.user._id, readAt: null },
+    { $set: { readAt: new Date() } }
+  );
+  const form = await StudentForm.findOne({ _id: id, hod: req.user._id }).select('readAt');
+  if (!form) throw fail(404, 'Student form not found.');
+  res.json({ success: true, data: { readAt: form.readAt } });
+}));
+r.patch('/forms/:id/accept', validate(z.object({
+  lectureCount: z.coerce.number().int().min(1).max(10000)
+}).strict()), ah(async (req, res) => {
+  const form = await StudentForm.findOneAndUpdate(
+    { _id: oid(req.params.id), hod: req.user._id, status: { $in: [null, 'pending'] } },
+    { $set: { status: 'accepted', lectureCount: req.body.lectureCount, reviewedAt: new Date() } },
+    { new: true, runValidators: true }
+  ).select('status lectureCount');
+  if (!form) {
+    const exists = await StudentForm.exists({ _id: oid(req.params.id), hod: req.user._id });
+    if (!exists) throw fail(404, 'Student form not found.');
+    throw fail(409, 'This student form has already been reviewed.');
+  }
+  res.json({ success: true, data: { status: form.status, lectureCount: form.lectureCount } });
+}));
+r.patch('/forms/:id/reject', ah(async (req, res) => {
+  const form = await StudentForm.findOneAndUpdate(
+    { _id: oid(req.params.id), hod: req.user._id, status: { $in: [null, 'pending'] } },
+    { $set: { status: 'rejected', reviewedAt: new Date() }, $unset: { lectureCount: 1 } },
+    { new: true, runValidators: true }
+  ).select('status');
+  if (!form) {
+    const exists = await StudentForm.exists({ _id: oid(req.params.id), hod: req.user._id });
+    if (!exists) throw fail(404, 'Student form not found.');
+    throw fail(409, 'This student form has already been reviewed.');
+  }
+  res.json({ success: true, data: { status: form.status } });
 }));
 r.get('/reports', ah(async (req, res) => res.json({ success: true, data: await rep.run(req.user, {}) })));
 module.exports = r;

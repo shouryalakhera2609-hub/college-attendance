@@ -6,9 +6,18 @@ const attendanceService = require('./attendance.service');
 const { uploadedSubjectsForStudent, uploadedBatchSubjectsFromFiles } = require('../utils/uploadedSubjects');
 const { backfillHodFileCampuses } = require('../utils/hodFileCampus');
 const { normalizeRosterValue, parseStudentRosterFile } = require('../utils/studentRoster');
+const StudentForm = require('../models/StudentForm');
+const { hodHistoryOwnerIds } = require('../utils/hodDepartmentAttendance');
 
 async function getStudentAttendanceData(user) {
-  const summary = await attendanceService.summary({ student: user._id });
+  const [summary, approvedOtherAttendance] = await Promise.all([
+    attendanceService.summary({ student: user._id }),
+    StudentForm.aggregate([
+      { $match: { student: user._id, status: 'accepted' } },
+      { $group: { _id: null, lectures: { $sum: '$lectureCount' } } }
+    ])
+  ]);
+  summary.otherAttendance = approvedOtherAttendance[0]?.lectures || 0;
   let uploadedSubjects = [];
   if (user.campus && user.department) {
     await backfillHodFileCampuses();
@@ -66,7 +75,11 @@ async function getStudentAttendanceData(user) {
   const codes = uploadedSubjects.map(subject => subject.code).filter(Boolean);
   let histories = [];
   if (codes.length) {
-    const facultyIds = await User.distinct('_id', { role: { $in: ['faculty', 'hod'] }, campus: user.campus });
+    const [currentFacultyIds, oldHodIds] = await Promise.all([
+      User.distinct('_id', { role: { $in: ['faculty', 'hod'] }, campus: user.campus }),
+      hodHistoryOwnerIds({ department: user.department, campus: user.campus })
+    ]);
+    const facultyIds = [...new Set([...currentFacultyIds, ...oldHodIds].map(String))];
     histories = facultyIds.length ? await FacultySubjectHistory.find({
       faculty: { $in: facultyIds },
       code: { $in: codes }

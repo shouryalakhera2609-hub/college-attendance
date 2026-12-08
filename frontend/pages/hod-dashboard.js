@@ -321,7 +321,7 @@ export async function render(root) {
       const overall = sheet.overallAttendance || { present: 0, total: 0, percentage: null };
       batchMasterSheet.innerHTML = String(html`
         <div class="page-head batch-master-head"><div><h3>${sheet.batch} Attendance Master Sheet</h3><p class="muted">Each subject shows present classes out of total classes and the student’s attendance percentage.</p>${dateRangeLabel ? html`<p class="muted">${dateRangeLabel}</p>` : ''}</div><div class="batch-master-actions"><button class="btn" type="button" data-batch-master-download>Download CSV</button><button class="btn" type="button" data-batch-master-back>Back to batches</button></div></div>
-        <div class="stat batch-master-summary ${pctClass(overall.percentage, d.threshold)}"><span>Class total attendance · ${dateRangeLabel ? 'Selected dates' : 'All dates'}</span><strong>${overall.percentage == null ? '-' : `${overall.percentage}%`}</strong><small>${overall.present} / ${overall.total} present</small></div>
+        <div class="stat batch-master-summary class-total-attendance ${pctClass(overall.percentage, d.threshold)}"><span>Class total attendance · ${dateRangeLabel ? 'Selected dates' : 'All dates'}</span><strong>${overall.percentage == null ? '-' : `${overall.percentage}%`}</strong><small>${overall.present} / ${overall.total} present</small></div>
         ${table([
           { h: 'Student name', v: student => student.name },
           { h: 'Enrollment number', v: student => student.enrollmentNo || '-' },

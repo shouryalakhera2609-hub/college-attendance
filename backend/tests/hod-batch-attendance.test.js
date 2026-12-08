@@ -66,6 +66,29 @@ test('calculates batch and subject attendance only for roster members', () => {
   assert.deepEqual(result.subjects.map(subject => subject.averagePresent.percentage), [50, 100]);
 });
 
+test('matches old attendance history to a recreated student by enrollment number', () => {
+  const result = hodBatchAttendance({
+    batchData: {
+      batches: ['D1'],
+      subjects: [{ batch: 'D1', code: 'APT', name: 'Aptitude' }]
+    },
+    studentsByBatch: new Map([['D1', new Set(['current-student'])]]),
+    students: [{ _id: 'current-student', rollNo: '0173-CD-241056' }],
+    histories: [{
+      code: 'APT',
+      date: '2026-12-01',
+      students: [{ id: 'previous-student-id', rollNo: '0173CD241056' }]
+    }]
+  });
+
+  assert.deepEqual(result.subjects[0].averagePresent, {
+    present: 1,
+    total: 1,
+    percentage: 100
+  });
+  assert.equal(result.batches[0].percentage, 100);
+});
+
 test('uses every history when calculating a selected date-range attendance summary', () => {
   const input = {
     batchData: {

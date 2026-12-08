@@ -6,6 +6,7 @@ const { studentIdsByBatch } = require('../utils/hodBatchAttendance');
 const { backfillHodFileCampuses } = require('../utils/hodFileCampus');
 const { averageAttendance, averageRecentAttendance, averageAttendanceBySection } = require('../utils/facultyAttendance');
 const releaseInactiveFacultySubjects = require('../utils/releaseInactiveFacultySubjects');
+const withTransactionFallback = require('../utils/transactionFallback');
 r.use(authenticate, authorize('faculty', 'hod'));
 const asg = req => FA.find({ faculty: req.user._id }).populate('subject', 'code name').populate('section', 'name campus');
 const catalogIdFor = (campus, subjectId) => `${campus}:${subjectId}`;
@@ -726,19 +727,17 @@ r.delete('/my-subjects', validate(z.object({
   res.json({ success: true, data: { removed: subjects.length } });
 }));
 r.delete('/reset-data', validate(z.object({
-  email: z.string().trim().email().max(254),
-  password: z.string().min(1).max(128),
   confirmation: z.literal('RESET')
 }).strict()), ah(async (req, res) => {
-  const user = await U.findById(req.user._id).select('+passwordHash');
-  const emailMatches = user && user.email === req.body.email.toLowerCase();
-  const passwordMatches = user && await bcrypt.compare(req.body.password, user.passwordHash);
-  if (!emailMatches || !passwordMatches) throw fail(401, 'Email or password is incorrect.');
+  const user = await U.findById(req.user._id);
+  if (!user) throw fail(401, 'Your account could not be found.');
 
   const session = await U.startSession();
   let deleted;
   try {
-    await session.withTransaction(async () => {
+    const resetData = async dbSession => {
+      const query = operation => dbSession ? operation.session(dbSession) : operation;
+      const options = dbSession ? { session: dbSession } : {};
       const savedCatalogs = [
         ...savedDatabaseSubjectCatalog(user, user.savedSubjects),
         ...user.savedUploadedSubjects.map(subject => {
@@ -755,19 +754,19 @@ r.delete('/reset-data', validate(z.object({
       const historyConditions = [{ faculty: user._id }];
       for (const campus of new Set(savedCatalogs.map(subject => subject.campus).filter(Boolean))) {
         const subjects = savedCatalogs.filter(subject => subject.campus === campus);
-        const facultyIds = await U.distinct('_id', { role: { $in: ['faculty', 'hod'] }, campus: facultyCampusScope(campus) }).session(session);
+        const facultyIds = await query(U.distinct('_id', { role: { $in: ['faculty', 'hod'] }, campus: facultyCampusScope(campus) }));
         historyConditions.push({ faculty: { $in: facultyIds }, catalogId: { $in: subjects.map(subject => subject.catalogId) } });
         const legacyIds = [...new Set(subjects
           .filter(subject => campus === user.campus && subject.legacyCatalogId)
           .map(subject => subject.legacyCatalogId))];
         if (legacyIds.length) {
-          const exactCampusFacultyIds = await U.distinct('_id', { role: { $in: ['faculty', 'hod'] }, campus }).session(session);
+          const exactCampusFacultyIds = await query(U.distinct('_id', { role: { $in: ['faculty', 'hod'] }, campus }));
           historyConditions.push({ faculty: { $in: exactCampusFacultyIds }, catalogId: { $in: legacyIds } });
         }
       }
-      const sessionIds = await S.distinct('_id', { faculty: user._id }).session(session);
+      const sessionIds = await query(S.distinct('_id', { faculty: user._id }));
       const recordMatch = { $or: [{ faculty: user._id }, { session: { $in: sessionIds } }] };
-      const recordIds = await AR.distinct('_id', recordMatch).session(session);
+      const recordIds = await query(AR.distinct('_id', recordMatch));
       const correctionMatch = {
         $or: [
           { faculty: user._id },
@@ -775,19 +774,19 @@ r.delete('/reset-data', validate(z.object({
           { record: { $in: recordIds } }
         ]
       };
-      const correctionRequests = await CR.deleteMany(correctionMatch, { session });
-      const attendanceRecords = await AR.deleteMany(recordMatch, { session });
-      const attendanceSessions = await S.deleteMany({ faculty: user._id }, { session });
+      const correctionRequests = await CR.deleteMany(correctionMatch, options);
+      const attendanceRecords = await AR.deleteMany(recordMatch, options);
+      const attendanceSessions = await S.deleteMany({ faculty: user._id }, options);
       const subjectHistory = await FacultySubjectHistory.deleteMany({
         $or: historyConditions
-      }, { session });
-      const assignments = await FA.deleteMany({ faculty: user._id }, { session });
+      }, options);
+      const assignments = await FA.deleteMany({ faculty: user._id }, options);
       await U.updateOne(
         { _id: user._id },
         { $set: { savedSubjects: [], savedSubjectCampuses: [], savedUploadedSubjects: [] } },
-        { session }
+        options
       );
-      deleted = {
+      const deletionSummary = {
         correctionRequests: correctionRequests.deletedCount,
         attendanceRecords: attendanceRecords.deletedCount,
         attendanceSessions: attendanceSessions.deletedCount,
@@ -800,11 +799,13 @@ r.delete('/reset-data', validate(z.object({
         action: 'faculty.data.reset',
         entity: 'User',
         entityId: user._id,
-        before: deleted,
+        before: deletionSummary,
         after: { savedSubjects: 0, savedSubjectCampuses: 0, savedUploadedSubjects: 0 },
         ip: req.ip
-      }], { session });
-    });
+      }], options);
+      return deletionSummary;
+    };
+    deleted = await withTransactionFallback(session, resetData);
   } finally {
     await session.endSession();
   }

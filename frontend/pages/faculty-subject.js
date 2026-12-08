@@ -188,7 +188,7 @@ export async function render(root) {
           const absent = totalClasses - present;
           const percentage = totalClasses ? Math.round(present / totalClasses * 1000) / 10 : 0;
           const absentDates = absentDatesByStudent.get(studentId);
-          return html`<tr><td>${student.name}${student.rollNo ? ` · ${student.rollNo}` : ''}</td><td>${totalClasses}</td><td>${present}</td><td>${absent}</td><td>${percentage}%</td><td><button class="btn sm danger" type="button" data-view-absent="${studentId}" aria-expanded="false">View absent</button></td></tr>
+          return html`<tr><td class="col-name">${student.name}${student.rollNo ? html` · <span class="col-roll-inline">${student.rollNo}</span>` : ''}</td><td>${totalClasses}</td><td>${present}</td><td>${absent}</td><td class="col-attendance">${percentage}%</td><td><button class="btn sm danger" type="button" data-view-absent="${studentId}" aria-expanded="false">View absent</button></td></tr>
             <tr data-absent-dates="${studentId}" hidden><td colspan="6"><strong>Absent dates:</strong> ${absentDates.length ? absentDates.map(date => date.split('-').reverse().join('/')).join(', ') : 'None'}</td></tr>`;
         })}`)}</tbody></table></div><button class="btn" id="download-master-sheet" type="button">Download master sheet</button>`);
       historyList.querySelectorAll('[data-view-absent]').forEach(button => {

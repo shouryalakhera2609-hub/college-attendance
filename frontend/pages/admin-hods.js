@@ -18,17 +18,49 @@ export async function render(root) {
       button.onclick = () => openEditor(hodIds.find(hod => hod.id === button.dataset.editHod));
     });
     root.querySelectorAll('[data-delete-hod]').forEach(button => {
-      button.onclick = async () => {
+      button.onclick = () => {
         const hod = hodIds.find(item => item.id === button.dataset.deleteHod);
-        if (!hod || !window.confirm(`Delete HOD ID "${hod.instId}" for ${hod.department}?`)) return;
-        try {
-          await api(`/admin/hod-ids/${encodeURIComponent(hod.id)}`, { method: 'DELETE' });
-          hodIds = hodIds.filter(item => item.id !== hod.id);
-          draw();
-          toast('HOD ID deleted');
-        } catch (error) {
-          toast(error.message, 'error');
-        }
+        if (!hod) return;
+        const confirmation = modal({
+          title: 'Delete HOD ID',
+          body: html`<form class="form">
+            <p>Delete HOD ID <strong>${hod.instId}</strong> for ${hod.department}?</p>
+            <label>Type DELETE to confirm<input data-delete-confirmation autocomplete="off" required></label>
+            <div class="hod-file-actions"><button class="btn" type="button" data-cancel-delete>Cancel</button><button class="btn danger" type="submit" data-confirm-delete disabled>Delete HOD ID</button></div>
+          </form>`
+        });
+        const form = confirmation.el.querySelector('form');
+        const input = form.querySelector('[data-delete-confirmation]');
+        const deleteButton = form.querySelector('[data-confirm-delete]');
+        let deleting = false;
+        form.querySelector('[data-cancel-delete]').onclick = () => confirmation.close();
+        const updateConfirmation = () => {
+          deleteButton.disabled = input.value.trim().toLowerCase() !== 'delete';
+        };
+        input.addEventListener('input', updateConfirmation);
+        input.addEventListener('change', updateConfirmation);
+        input.addEventListener('keyup', updateConfirmation);
+        const deleteEntry = async event => {
+          event.preventDefault();
+          if (deleting || input.value.trim().toLowerCase() !== 'delete') return;
+          deleting = true;
+          deleteButton.disabled = true;
+          deleteButton.textContent = 'Deleting...';
+          try {
+            await api(`/admin/hod-ids/${encodeURIComponent(hod.id)}`, { method: 'DELETE' });
+            hodIds = hodIds.filter(item => item.id !== hod.id);
+            confirmation.close();
+            draw();
+            toast('HOD ID deleted');
+          } catch (error) {
+            deleting = false;
+            deleteButton.disabled = false;
+            deleteButton.textContent = 'Delete HOD ID';
+            toast(error.message, 'error');
+          }
+        };
+        form.onsubmit = deleteEntry;
+        deleteButton.onclick = deleteEntry;
       };
     });
   };
