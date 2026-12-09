@@ -30,8 +30,6 @@
 .hod-otp-option h2{margin:0;color:#25334a;font-size:.95rem;font-weight:700}
 .hod-otp-option p{margin:0;color:#69778a;font-size:.82rem}
 .hod-otp-option .login-field{height:46px}
-.hod-otp-option #hod-otp-step{display:grid;gap:.55rem}
-.hod-otp-option #hod-otp-step[hidden]{display:none}
 .text-link,.admin-link{padding:0;border:0;background:none;color:#2861cf;font:inherit;font-weight:650;cursor:pointer}
 .text-link{font-size:.82rem}
 .text-link:hover,.admin-link:hover{text-decoration:underline}

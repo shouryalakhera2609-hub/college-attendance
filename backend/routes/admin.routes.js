@@ -226,6 +226,7 @@ r.delete('/active-hods/:id', ah(async (req, res) => {
 r.get('/hod-ids', ah(async (req, res) => {
   if (!req.user.campus) throw fail(400, 'Sign in with a selected college to view HOD IDs.');
   const rows = await HodId.find({ campus: req.user.campus })
+    .select('+pinHash')
     .populate('department', 'name code')
     .sort({ instId: 1 })
     .lean();
@@ -233,16 +234,19 @@ r.get('/hod-ids', ah(async (req, res) => {
     id: String(row._id),
     instId: row.instId,
     departmentId: row.department?._id ? String(row.department._id) : '',
-    department: row.departmentName || row.department?.name || 'Department unavailable'
+    department: row.departmentName || row.department?.name || 'Department unavailable',
+    hasPin: Boolean(row.pinHash)
   })) });
 }));
 r.post('/hod-ids', validate(z.object({
   departmentName: z.string().trim().min(1).max(100),
-  instId: z.string().trim().toLowerCase().email().max(254)
+  instId: z.string().trim().toLowerCase().email().max(254),
+  pin: z.string().trim().min(4, 'PIN must be at least four characters').max(64, 'PIN cannot exceed 64 characters')
 }).strict()), ah(async (req, res) => {
   if (!req.user.campus) throw fail(400, 'Sign in with a selected college to add HOD IDs.');
   const departmentName = req.body.departmentName.trim();
   const instId = req.body.instId.trim().toLowerCase();
+  const pinHash = await bcrypt.hash(req.body.pin, 12);
   if (await U.exists({ $or: [{ instId }, { email: instId }] }) || await HodId.exists({ instId })) {
     throw fail(409, 'This HOD ID is already in use.');
   }
@@ -251,7 +255,8 @@ r.post('/hod-ids', validate(z.object({
     row = await HodId.create({
       campus: req.user.campus,
       departmentName,
-      instId
+      instId,
+      pinHash
     });
   } catch (error) {
     if (error.code === 11000) throw fail(409, 'This HOD ID is already in use.');
@@ -266,23 +271,27 @@ r.post('/hod-ids', validate(z.object({
     id: String(row._id),
     instId: row.instId,
     departmentId: '',
-    department: row.departmentName
+    department: row.departmentName,
+    hasPin: true
   } });
 }));
 r.patch('/hod-ids/:id', validate(z.object({
   departmentName: z.string().trim().min(1).max(100),
-  instId: z.string().trim().toLowerCase().email().max(254)
+  instId: z.string().trim().toLowerCase().email().max(254),
+  pin: z.string().trim().min(4, 'PIN must be at least four characters').max(64, 'PIN cannot exceed 64 characters').optional()
 }).strict()), ah(async (req, res) => {
   if (!req.user.campus) throw fail(400, 'Sign in with a selected college to edit HOD IDs.');
   const id = oid(req.params.id);
   const departmentName = req.body.departmentName.trim();
   const instId = req.body.instId.trim().toLowerCase();
+  const pinHash = req.body.pin ? await bcrypt.hash(req.body.pin, 12) : null;
   let row, before;
   const session = await HodId.startSession();
   try {
     await session.withTransaction(async () => {
-      row = await HodId.findOne({ _id: id, campus: req.user.campus }).session(session);
+      row = await HodId.findOne({ _id: id, campus: req.user.campus }).select('+pinHash').session(session);
       if (!row) throw fail(404, 'HOD ID not found in your college.');
+      if (!row.pinHash && !pinHash) throw fail(400, 'Set a login PIN for this HOD ID.');
       const linkedUser = await U.findOne({ hodId: row._id, role: 'hod' }).session(session);
       const userConflict = await U.exists({
         ...(linkedUser ? { _id: { $ne: linkedUser._id } } : {}),
@@ -295,6 +304,11 @@ r.patch('/hod-ids/:id', validate(z.object({
       row.departmentName = departmentName;
       row.department = undefined;
       row.instId = instId;
+      if (pinHash) {
+        row.pinHash = pinHash;
+        row.pinFailedAttempts = 0;
+        row.pinLockedUntil = undefined;
+      }
       await row.save({ session });
 
       if (linkedUser) {
@@ -323,7 +337,8 @@ r.patch('/hod-ids/:id', validate(z.object({
     id: String(row._id),
     instId: row.instId,
     departmentId: '',
-    department: row.departmentName
+    department: row.departmentName,
+    hasPin: Boolean(row.pinHash)
   } });
 }));
 r.delete('/hod-ids/:id', ah(async (req, res) => {

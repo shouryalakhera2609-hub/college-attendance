@@ -872,19 +872,27 @@ r.get('/faculty-ids', ah(async (req, res) => {
   const rows = await HodFacultyId.find({
     campus,
     department: req.user.department
-  }).select('name email mobile').sort('name').lean();
+  }).select('name email mobile +pinHash').sort('name').lean();
   res.json({
     success: true,
-    data: rows.map(row => ({ id: String(row._id), name: row.name, email: row.email || '', mobile: row.mobile || '' }))
+    data: rows.map(row => ({
+      id: String(row._id),
+      name: row.name,
+      email: row.email || '',
+      mobile: row.mobile || '',
+      hasPin: Boolean(row.pinHash)
+    }))
   });
 }));
 r.post('/faculty-ids', validate(z.object({
   name: z.string().trim().min(1).max(100),
   email: z.string().trim().toLowerCase().email().max(254),
-  mobile: phoneNumberSchema
+  mobile: phoneNumberSchema,
+  pin: z.string().trim().min(4, 'PIN must be at least four characters').max(64, 'PIN cannot exceed 64 characters')
 }).strict()), ah(async (req, res) => {
   const campus = await campusForHod(req.user);
   if (!campus) throw fail(400, 'Could not determine your college to add faculty IDs.');
+  const pinHash = await bcrypt.hash(req.body.pin, 12);
   if (await HodFacultyId.exists({
     campus,
     department: req.user.department,
@@ -901,7 +909,8 @@ r.post('/faculty-ids', validate(z.object({
       department: req.user.department,
       name: req.body.name,
       email: req.body.email,
-      mobile: req.body.mobile
+      mobile: req.body.mobile,
+      pinHash
     });
     audit(req, 'hod.faculty-id.create', 'HodFacultyId', row._id, null, {
       name: row.name,
@@ -923,16 +932,19 @@ r.post('/faculty-ids', validate(z.object({
 r.patch('/faculty-ids/:id', validate(z.object({
   name: z.string().trim().min(1).max(100),
   email: z.string().trim().toLowerCase().email().max(254),
-  mobile: phoneNumberSchema
+  mobile: phoneNumberSchema,
+  pin: z.string().trim().min(4, 'PIN must be at least four characters').max(64, 'PIN cannot exceed 64 characters').optional()
 }).strict()), ah(async (req, res) => {
   const campus = await campusForHod(req.user);
   if (!campus) throw fail(400, 'Could not determine your college to edit faculty IDs.');
+  const pinHash = req.body.pin ? await bcrypt.hash(req.body.pin, 12) : null;
   const row = await HodFacultyId.findOne({
     _id: oid(req.params.id),
     campus,
     department: req.user.department
-  });
+  }).select('+pinHash');
   if (!row) throw fail(404, 'Faculty ID not found in your department.');
+  if (!row.pinHash && !pinHash) throw fail(400, 'Set a login PIN for this faculty ID.');
   if (await HodFacultyId.exists({
     _id: { $ne: row._id },
     campus,
@@ -949,6 +961,11 @@ r.patch('/faculty-ids/:id', validate(z.object({
   row.name = req.body.name;
   row.email = req.body.email;
   row.mobile = req.body.mobile;
+  if (pinHash) {
+    row.pinHash = pinHash;
+    row.pinFailedAttempts = 0;
+    row.pinLockedUntil = undefined;
+  }
   try {
     await row.save();
   } catch (error) {
@@ -966,6 +983,13 @@ r.patch('/faculty-ids/:id', validate(z.object({
     campus,
     department: String(req.user.department)
   });
+  if (pinHash) {
+    const linkedFaculty = await U.findOne({ email: before.email, role: 'faculty' });
+    if (linkedFaculty) {
+      linkedFaculty.tokenVersion += 1;
+      await linkedFaculty.save();
+    }
+  }
   res.json({ success: true, data: { id: String(row._id), name: row.name, email: row.email, mobile: row.mobile } });
 }));
 r.delete('/faculty-ids/:id', ah(async (req, res) => {

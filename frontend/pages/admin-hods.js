@@ -10,6 +10,7 @@ export async function render(root) {
       <div class="card">${table([
         { h: 'Department Name', v: hod => hod.department || '-' },
         { h: 'HOD Login Email', v: hod => hod.instId || '-' },
+        { h: 'Quick Login', v: hod => hod.hasPin ? 'PIN set' : 'PIN required' },
         { h: 'Action', v: hod => html`<button class="btn sm" type="button" data-edit-hod="${hod.id}">Edit</button> <button class="btn ghost sm" type="button" data-delete-hod="${hod.id}">Delete</button>` }
       ], hodIds, 'No HOD IDs saved yet.')}</div>`);
 
@@ -74,6 +75,9 @@ export async function render(root) {
         <input id="hod-id-department" name="departmentName" type="text" maxlength="100" value="${hod?.department || ''}" required>
         <label for="hod-id-inst-id">HOD Login Email</label>
         <input id="hod-id-inst-id" name="instId" type="email" maxlength="254" value="${hod?.instId || ''}" autocomplete="email" required>
+        <label for="hod-id-pin">HOD login PIN</label>
+        <input id="hod-id-pin" name="pin" type="text" minlength="4" maxlength="64" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${editing && hod?.hasPin ? 'Leave blank to keep current PIN' : 'Enter a PIN'}" ${!editing || !hod?.hasPin ? 'required' : ''}>
+        <small>${editing && hod?.hasPin ? 'Enter a new PIN only if you want to reset it.' : 'HOD will use this PIN with the login email.'}</small>
         <p id="hod-id-status" role="status" aria-live="polite"></p>
         <button class="btn primary" type="button" id="save-hod-id">Save</button>
       </form>`
@@ -90,7 +94,10 @@ export async function render(root) {
       try {
         const body = {
           departmentName: form.querySelector('#hod-id-department').value,
-          instId: form.querySelector('#hod-id-inst-id').value
+          instId: form.querySelector('#hod-id-inst-id').value,
+          ...(form.querySelector('#hod-id-pin').value
+            ? { pin: form.querySelector('#hod-id-pin').value }
+            : {})
         };
         const saved = await api(
           editing ? `/admin/hod-ids/${encodeURIComponent(hod.id)}` : '/admin/hod-ids',

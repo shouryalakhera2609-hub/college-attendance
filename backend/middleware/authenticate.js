@@ -9,7 +9,7 @@ exports.setSession = (res, u) => {
 exports.clearSession = res => { res.clearCookie(COOKIE, opts()); res.clearCookie(CSRF, opts()); };
 // Double-submit CSRF token for every state-changing request (login excluded: no session yet)
 exports.csrf = (req, res, next) => {
-  if (['GET', 'HEAD', 'OPTIONS'].includes(req.method) || ['/auth/login', '/auth/student-roster-login', '/auth/register/request-otp', '/auth/register/resend-otp', '/auth/register/verify-otp', '/auth/register/faculty/request-otp', '/auth/password/request-reset', '/auth/password/reset', '/auth/hod/request-otp', '/auth/hod/verify-otp', '/auth/faculty/request-otp', '/auth/faculty/verify-otp'].includes(req.path)) return next();
+  if (['GET', 'HEAD', 'OPTIONS'].includes(req.method) || ['/auth/login', '/auth/student-roster-login', '/auth/register/request-otp', '/auth/register/resend-otp', '/auth/register/verify-otp', '/auth/register/faculty/request-otp', '/auth/password/request-reset', '/auth/password/reset', '/auth/hod/request-otp', '/auth/hod/verify-otp', '/auth/hod/quick-login', '/auth/faculty/request-otp', '/auth/faculty/verify-otp', '/auth/faculty/quick-login'].includes(req.path)) return next();
   const c = req.cookies[CSRF], h = req.get('x-csrf-token');
   if (!c || !h || c.length !== h.length || !crypto.timingSafeEqual(Buffer.from(c), Buffer.from(h))) return res.status(403).json({ success: false, message: 'Invalid CSRF token' });
   next();
@@ -22,5 +22,8 @@ exports.authenticate = async (req, res, next) => {
     const u = await User.findById(p.sub);
     if (!u || !u.active || u.tokenVersion !== p.tv) return res.status(401).json({ success: false, message: 'Session expired' });
     req.user = u; next();
-  } catch { res.status(401).json({ success: false, message: 'Session expired' }); }
+  } catch (error) {
+    if (error instanceof jwt.JsonWebTokenError) return res.status(401).json({ success: false, message: 'Session expired' });
+    next(error);
+  }
 };

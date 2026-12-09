@@ -5,7 +5,10 @@ const schema = new mongoose.Schema({
   department: { type: mongoose.Schema.Types.ObjectId, ref: 'Department', required: true },
   name: { type: String, required: true, trim: true, maxlength: 100 },
   email: { type: String, required: true, trim: true, lowercase: true, maxlength: 254 },
-  mobile: { type: String, required: true, trim: true, match: /^\d{10}$/ }
+  mobile: { type: String, required: true, trim: true, match: /^\d{10}$/ },
+  pinHash: { type: String, select: false },
+  pinFailedAttempts: { type: Number, default: 0, select: false },
+  pinLockedUntil: { type: Date, select: false }
 }, { timestamps: true });
 
 schema.index(

@@ -11,6 +11,7 @@ export async function render(root) {
         { h: 'Name', v: entry => entry.name },
         { h: 'Email', v: entry => entry.email || '-' },
         { h: 'Mobile number', v: entry => entry.mobile || '-' },
+        { h: 'Quick Login', v: entry => entry.hasPin ? 'PIN set' : 'PIN required' },
         { h: 'Action', v: entry => html`<button class="btn sm" type="button" data-edit-faculty-id="${entry.id}">Edit</button> <button class="btn ghost sm" type="button" data-delete-faculty-id="${entry.id}">Delete</button>` }
       ], entries, 'No IDs saved yet.')}</div>`);
 
@@ -75,6 +76,9 @@ export async function render(root) {
         <input id="faculty-id-email" name="email" type="email" maxlength="254" value="${entry?.email || ''}" autocomplete="email" required>
         <label for="faculty-id-mobile">Mobile number</label>
         <input id="faculty-id-mobile" name="mobile" type="tel" inputmode="numeric" pattern="[0-9]{10}" maxlength="10" title="Enter exactly 10 digits" value="${entry?.mobile || ''}" autocomplete="tel-national" required>
+        <label for="faculty-id-pin">Faculty login PIN</label>
+        <input id="faculty-id-pin" name="pin" type="text" minlength="4" maxlength="64" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${editing && entry?.hasPin ? 'Leave blank to keep current PIN' : 'Enter a PIN'}" ${!editing || !entry?.hasPin ? 'required' : ''}>
+        <small>${editing && entry?.hasPin ? 'Enter a new PIN only if you want to reset it.' : 'Faculty will use this PIN with the email.'}</small>
         <p id="faculty-id-status" role="status" aria-live="polite"></p>
         <button class="btn primary" type="button" id="save-faculty-id">Save</button>
       </form>`
@@ -96,7 +100,10 @@ export async function render(root) {
             body: {
               name: form.querySelector('#faculty-id-name').value,
               email: form.querySelector('#faculty-id-email').value,
-              mobile: form.querySelector('#faculty-id-mobile').value
+              mobile: form.querySelector('#faculty-id-mobile').value,
+              ...(form.querySelector('#faculty-id-pin').value
+                ? { pin: form.querySelector('#faculty-id-pin').value }
+                : {})
             }
           }
         );

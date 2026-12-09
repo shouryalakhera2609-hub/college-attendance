@@ -2,13 +2,15 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { csrf } = require('../middleware/authenticate');
 
-test('public OTP endpoints are available before login without a CSRF cookie', () => {
+test('public login and OTP endpoints are available before login without a CSRF cookie', () => {
   for (const path of [
     '/auth/student-roster-login',
     '/auth/password/request-reset',
     '/auth/password/reset',
     '/auth/hod/request-otp',
     '/auth/hod/verify-otp',
+    '/auth/hod/quick-login',
+    '/auth/faculty/quick-login',
     '/auth/faculty/request-otp',
     '/auth/faculty/verify-otp'
   ]) {

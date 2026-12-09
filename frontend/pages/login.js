@@ -49,31 +49,21 @@ export function render(root) {
           <small class="field-error" id="password-error" hidden></small>
           <div class="login-links-row"><span></span><button type="button" class="text-link" id="forgot-link">Forgot Password?</button></div>
         </div>
-        <section class="hod-otp-option" id="hod-otp-option" aria-labelledby="hod-otp-title" hidden>
-          <h2 id="hod-otp-title">HOD login with email</h2>
-          <p>Enter the email saved in the Admin HOD ID list. The code is valid for a limited time.</p>
+        <section class="hod-otp-option" id="hod-quick-login-option" aria-labelledby="hod-quick-login-title" hidden>
+          <h2 id="hod-quick-login-title">HOD quick login</h2>
+          <p>Enter the email and PIN provided by your administrator.</p>
           <label class="login-field" for="hod-login-email"><span class="sr-only">HOD email address</span><input id="hod-login-email" type="email" autocomplete="email" placeholder="Enter HOD email" aria-label="HOD email address" required></label>
-          <button class="login-submit" id="hod-request-otp" type="button">Send OTP</button>
+          <label class="login-field" for="hod-login-pin"><span class="sr-only">HOD login PIN</span><input id="hod-login-pin" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" minlength="4" maxlength="64" placeholder="Enter your PIN" aria-label="HOD login PIN" required></label>
+          <button class="login-submit" id="hod-quick-login" type="button">Quick Login</button>
           <div class="login-error" id="hod-login-error" role="alert" hidden></div>
-          <p class="register-status" id="hod-login-status" role="status" hidden></p>
-          <div id="hod-otp-step" hidden>
-            <label class="login-field" for="hod-login-otp"><span class="sr-only">One-time code</span><input id="hod-login-otp" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="Enter 6-digit OTP" aria-label="One-time code" required></label>
-            <button class="login-submit" id="hod-verify-otp" type="button">Verify OTP and Login</button>
-            <button class="text-link" id="hod-resend-otp" type="button">Resend OTP</button>
-          </div>
         </section>
-        <section class="hod-otp-option" id="faculty-otp-option" aria-labelledby="faculty-otp-title" hidden>
-          <h2 id="faculty-otp-title">Faculty login with email</h2>
-          <p>Enter the email saved in a Faculty ID section. A verification code will be sent to that email.</p>
+        <section class="hod-otp-option" id="faculty-quick-login-option" aria-labelledby="faculty-quick-login-title" hidden>
+          <h2 id="faculty-quick-login-title">Faculty quick login</h2>
+          <p>Enter the email and PIN provided by your HOD.</p>
           <label class="login-field" for="faculty-login-email"><span class="sr-only">Faculty email address</span><input id="faculty-login-email" type="email" autocomplete="email" placeholder="Enter faculty email" aria-label="Faculty email address" required></label>
-          <button class="login-submit" id="faculty-request-otp" type="button">Send OTP</button>
+          <label class="login-field" for="faculty-login-pin"><span class="sr-only">Faculty login PIN</span><input id="faculty-login-pin" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" minlength="4" maxlength="64" placeholder="Enter your PIN" aria-label="Faculty login PIN" required></label>
+          <button class="login-submit" id="faculty-quick-login" type="button">Quick Login</button>
           <div class="login-error" id="faculty-login-error" role="alert" hidden></div>
-          <p class="register-status" id="faculty-login-status" role="status" hidden></p>
-          <div id="faculty-otp-step" hidden>
-            <label class="login-field" for="faculty-login-otp"><span class="sr-only">One-time code</span><input id="faculty-login-otp" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="Enter 6-digit OTP" aria-label="One-time code" required></label>
-            <button class="login-submit" id="faculty-verify-otp" type="button">Verify OTP and Login</button>
-            <button class="text-link" id="faculty-resend-otp" type="button">Resend OTP</button>
-          </div>
         </section>
         <div class="login-error" id="login-error" role="alert" hidden></div>
         <p class="register-status" id="login-status" role="status" hidden></p>
@@ -173,17 +163,13 @@ export function render(root) {
   const studentRosterFields = root.querySelector('#student-roster-fields');
   const studentNameInput = root.querySelector('#student-name');
   const studentEnrollmentInput = root.querySelector('#student-enrollment');
-  const hodOtpOption = root.querySelector('#hod-otp-option');
-  const hodOtpStep = root.querySelector('#hod-otp-step');
+  const hodQuickLoginOption = root.querySelector('#hod-quick-login-option');
   const hodEmail = root.querySelector('#hod-login-email');
-  const hodOtp = root.querySelector('#hod-login-otp');
-  const facultyOtpOption = root.querySelector('#faculty-otp-option');
-  const facultyOtpStep = root.querySelector('#faculty-otp-step');
+  const hodPin = root.querySelector('#hod-login-pin');
+  const facultyQuickLoginOption = root.querySelector('#faculty-quick-login-option');
   const facultyEmail = root.querySelector('#faculty-login-email');
-  const facultyOtp = root.querySelector('#faculty-login-otp');
+  const facultyPin = root.querySelector('#faculty-login-pin');
   const loginSubmit = root.querySelector('#login-submit');
-  let otpRequestedFor = '';
-  let facultyOtpRequestedFor = '';
   const setError = (id, text) => msgText(root.querySelector(id), text);
   let registrationFooter = root.querySelector('.login-footer p');
   const selectRole = role => {
@@ -191,8 +177,8 @@ export function render(root) {
     const rosterLogin = role === 'student' && !adminMode;
     standardLoginFields.hidden = (['hod', 'faculty'].includes(role) && !adminMode) || rosterLogin;
     studentRosterFields.hidden = !rosterLogin;
-    hodOtpOption.hidden = role !== 'hod' || adminMode;
-    facultyOtpOption.hidden = role !== 'faculty' || adminMode;
+    hodQuickLoginOption.hidden = role !== 'hod' || adminMode;
+    facultyQuickLoginOption.hidden = role !== 'faculty' || adminMode;
     loginSubmit.hidden = ['hod', 'faculty'].includes(role) && !adminMode;
     setError('#login-error', '');
     msgText(root.querySelector('#login-status'), '');
@@ -736,50 +722,22 @@ export function render(root) {
     const rosterLogin = selectedRole === 'student' && !adminMode;
     standardLoginFields.hidden = (!adminMode && ['hod', 'faculty'].includes(selectedRole)) || rosterLogin;
     studentRosterFields.hidden = !rosterLogin;
-    hodOtpOption.hidden = adminMode || selectedRole !== 'hod';
-    facultyOtpOption.hidden = adminMode || selectedRole !== 'faculty';
+    hodQuickLoginOption.hidden = adminMode || selectedRole !== 'hod';
+    facultyQuickLoginOption.hidden = adminMode || selectedRole !== 'faculty';
     loginSubmit.hidden = !adminMode && ['hod', 'faculty'].includes(selectedRole);
     setError('#login-error', '');
   };
 
-  const requestHodOtp = async () => {
-    if (!hodEmail.reportValidity()) return;
+  const quickHodLogin = async () => {
+    if (!hodEmail.reportValidity() || !hodPin.reportValidity()) return;
     setError('#hod-login-error', '');
-    msgText(root.querySelector('#hod-login-status'), '');
-    const buttons = [root.querySelector('#hod-request-otp'), root.querySelector('#hod-resend-otp')];
-    buttons.forEach(button => { if (button) button.disabled = true; });
-    const requestButton = root.querySelector('#hod-request-otp');
-    const previousText = requestButton.textContent;
-    requestButton.textContent = 'Sending…';
-    try {
-      const result = await api('/auth/hod/request-otp', {
-        method: 'POST',
-        body: { email: hodEmail.value.trim() }
-      });
-      otpRequestedFor = hodEmail.value.trim().toLowerCase();
-      hodOtp.value = '';
-      hodOtpStep.hidden = false;
-      msgText(root.querySelector('#hod-login-status'), result.message);
-    } catch (error) {
-      setError('#hod-login-error', error.message);
-    } finally {
-      buttons.forEach(button => { if (button) button.disabled = false; });
-      requestButton.textContent = previousText;
-    }
-  };
-
-  const verifyHodOtp = async () => {
-    if (!hodEmail.reportValidity()) return;
-    if (!hodOtp.reportValidity()) return;
-    setError('#hod-login-error', '');
-    msgText(root.querySelector('#hod-login-status'), '');
-    const button = root.querySelector('#hod-verify-otp');
+    const button = root.querySelector('#hod-quick-login');
     button.disabled = true;
-    button.textContent = 'Verifying…';
+    button.textContent = 'Signing in…';
     try {
-      const user = await api('/auth/hod/verify-otp', {
+      const user = await api('/auth/hod/quick-login', {
         method: 'POST',
-        body: { email: hodEmail.value.trim(), otp: hodOtp.value.trim() }
+        body: { email: hodEmail.value.trim(), pin: hodPin.value }
       });
       state.user = user;
       go(HOME.hod);
@@ -787,50 +745,21 @@ export function render(root) {
       setError('#hod-login-error', error.message);
     } finally {
       button.disabled = false;
-      button.textContent = 'Verify OTP and Login';
+      button.textContent = 'Quick Login';
     }
   };
 
-  root.querySelector('#hod-request-otp').onclick = requestHodOtp;
-  root.querySelector('#hod-resend-otp').onclick = requestHodOtp;
-  root.querySelector('#hod-verify-otp').onclick = verifyHodOtp;
-  const requestFacultyOtp = async () => {
-    if (!facultyEmail.reportValidity()) return;
+  root.querySelector('#hod-quick-login').onclick = quickHodLogin;
+  const quickFacultyLogin = async () => {
+    if (!facultyEmail.reportValidity() || !facultyPin.reportValidity()) return;
     setError('#faculty-login-error', '');
-    msgText(root.querySelector('#faculty-login-status'), '');
-    const buttons = [root.querySelector('#faculty-request-otp'), root.querySelector('#faculty-resend-otp')];
-    buttons.forEach(button => { if (button) button.disabled = true; });
-    const requestButton = root.querySelector('#faculty-request-otp');
-    const previousText = requestButton.textContent;
-    requestButton.textContent = 'Sending…';
-    try {
-      const result = await api('/auth/faculty/request-otp', {
-        method: 'POST',
-        body: { email: facultyEmail.value.trim() }
-      });
-      facultyOtpRequestedFor = facultyEmail.value.trim().toLowerCase();
-      facultyOtp.value = '';
-      facultyOtpStep.hidden = false;
-      msgText(root.querySelector('#faculty-login-status'), result.message);
-    } catch (error) {
-      setError('#faculty-login-error', error.message);
-    } finally {
-      buttons.forEach(button => { if (button) button.disabled = false; });
-      requestButton.textContent = previousText;
-    }
-  };
-  const verifyFacultyOtp = async () => {
-    if (!facultyEmail.reportValidity()) return;
-    if (!facultyOtp.reportValidity()) return;
-    setError('#faculty-login-error', '');
-    msgText(root.querySelector('#faculty-login-status'), '');
-    const button = root.querySelector('#faculty-verify-otp');
+    const button = root.querySelector('#faculty-quick-login');
     button.disabled = true;
-    button.textContent = 'Verifying…';
+    button.textContent = 'Signing in…';
     try {
-      const user = await api('/auth/faculty/verify-otp', {
+      const user = await api('/auth/faculty/quick-login', {
         method: 'POST',
-        body: { email: facultyEmail.value.trim(), otp: facultyOtp.value.trim() }
+        body: { email: facultyEmail.value.trim(), pin: facultyPin.value }
       });
       state.user = user;
       go(HOME.faculty);
@@ -838,33 +767,10 @@ export function render(root) {
       setError('#faculty-login-error', error.message);
     } finally {
       button.disabled = false;
-      button.textContent = 'Verify OTP and Login';
+      button.textContent = 'Quick Login';
     }
   };
-  root.querySelector('#faculty-request-otp').onclick = requestFacultyOtp;
-  root.querySelector('#faculty-resend-otp').onclick = requestFacultyOtp;
-  root.querySelector('#faculty-verify-otp').onclick = verifyFacultyOtp;
-  facultyEmail.oninput = () => {
-    const currentEmail = facultyEmail.value.trim().toLowerCase();
-    if (facultyOtpRequestedFor && currentEmail !== facultyOtpRequestedFor) {
-      facultyOtpRequestedFor = '';
-      facultyOtp.value = '';
-      facultyOtpStep.hidden = true;
-      msgText(root.querySelector('#faculty-login-status'), '');
-      setError('#faculty-login-error', '');
-    }
-  };
-  hodEmail.oninput = () => {
-    const currentEmail = hodEmail.value.trim().toLowerCase();
-    if (otpRequestedFor && currentEmail !== otpRequestedFor) {
-      otpRequestedFor = '';
-      hodOtp.value = '';
-      hodOtpStep.hidden = true;
-      msgText(root.querySelector('#login-status'), '');
-      setError('#login-error', '');
-    }
-  };
-
+  root.querySelector('#faculty-quick-login').onclick = quickFacultyLogin;
   form.onsubmit = async event => {
     event.preventDefault();
     if (selectedRole === 'hod' && !adminMode) return;

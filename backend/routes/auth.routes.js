@@ -28,6 +28,8 @@ const studentRosterLoginLimiter = rateLimit({ windowMs: 15 * 60000, limit: 5, st
 const registrationLimiter = rateLimit({ windowMs: 15 * 60000, limit: 5, standardHeaders: true, legacyHeaders: false, message: { success: false, message: 'Too many registration attempts. Try again later.' } });
 const verificationLimiter = rateLimit({ windowMs: 15 * 60000, limit: 10, standardHeaders: true, legacyHeaders: false, message: { success: false, message: 'Too many verification attempts. Try again later.' } });
 const passwordResetRequestLimiter = rateLimit({ windowMs: 15 * 60000, limit: 5, standardHeaders: true, legacyHeaders: false, message: { success: false, message: 'Too many password reset requests. Try again later.' } });
+const hodQuickLoginLimiter = rateLimit({ windowMs: 15 * 60000, limit: 5, standardHeaders: true, legacyHeaders: false, message: { success: false, message: 'Too many HOD login attempts. Try again later.' } });
+const facultyQuickLoginLimiter = rateLimit({ windowMs: 15 * 60000, limit: 5, standardHeaders: true, legacyHeaders: false, message: { success: false, message: 'Too many faculty login attempts. Try again later.' } });
 const hodLoginRequestLimiter = rateLimit({ windowMs: 15 * 60000, limit: 5, standardHeaders: true, legacyHeaders: false, message: { success: false, message: 'Too many HOD sign-in requests. Try again later.' } });
 const hodLoginVerificationLimiter = rateLimit({ windowMs: 15 * 60000, limit: 10, standardHeaders: true, legacyHeaders: false, message: { success: false, message: 'Too many verification attempts. Try again later.' } });
 const facultyLoginRequestLimiter = rateLimit({ windowMs: 15 * 60000, limit: 5, standardHeaders: true, legacyHeaders: false, message: { success: false, message: 'Too many faculty sign-in requests. Try again later.' } });
@@ -42,6 +44,9 @@ const studentRosterLoginSchema = z.object({
   enrollmentNo: z.string().trim().min(1).max(30)
 }).strict();
 const emailSchema = z.object({ email: z.string().trim().toLowerCase().email().max(254) }).strict();
+const loginPinSchema = z.string().trim().min(4, 'Enter a PIN with at least four characters').max(64, 'PIN cannot exceed 64 characters');
+const hodQuickLoginSchema = emailSchema.extend({ pin: loginPinSchema }).strict();
+const facultyQuickLoginSchema = emailSchema.extend({ pin: loginPinSchema }).strict();
 const passwordResetRequestSchema = z.object({ identifier: z.string().trim().min(3).max(100) }).strict();
 const registrationSchema = z.object({
   name: z.string().trim().min(1).max(100),
@@ -90,6 +95,124 @@ const staffRegistrationSchema = z.object({
 const RESEND_DELAY_MS = 60_000;
 const HOD_OTP_REQUEST_MESSAGE = 'If this email matches a HOD ID, a verification code has been sent or is already pending.';
 const FACULTY_OTP_REQUEST_MESSAGE = 'If this email matches a Faculty ID, a verification code has been sent or is already pending.';
+
+async function getHodLoginUser(hodId, email) {
+  const department = await resolveHodDepartment(hodId, Department);
+  const hodName = `${hodId.departmentName} HOD`.slice(0, 100);
+  let user = await User.findOne({ hodId: hodId._id });
+  if (user && (user.role !== 'hod' || !user.active)) {
+    throw fail(403, 'This HOD account is inactive. Contact your college administrator.');
+  }
+  if (!user) {
+    if (await User.exists({ $or: [{ email }, { instId: email }] })) {
+      throw fail(409, 'This email is already assigned to another account. Contact your college administrator.');
+    }
+    try {
+      user = await User.create({
+        name: hodName,
+        email,
+        instId: email,
+        hodId: hodId._id,
+        passwordHash: await bcrypt.hash(crypto.randomBytes(48).toString('hex'), 12),
+        role: 'hod',
+        campus: hodId.campus,
+        department: department._id,
+        departmentName: hodId.departmentName,
+        active: true
+      });
+    } catch (error) {
+      if (error.code === 11000) throw fail(409, 'This HOD email is already assigned to another account. Contact your college administrator.');
+      throw error;
+    }
+  } else {
+    const changed = user.email !== email || user.instId !== email ||
+      user.campus !== hodId.campus || String(user.department) !== String(department._id) ||
+      user.departmentName !== hodId.departmentName;
+    if (changed) {
+      user.email = email;
+      user.instId = email;
+      user.campus = hodId.campus;
+      user.department = department._id;
+      user.departmentName = hodId.departmentName;
+      user.name = hodName;
+      user.tokenVersion += 1;
+      await user.save();
+    }
+  }
+  return user;
+}
+
+async function verifyLoginPin(Model, filter, pin, failureMessage, sort) {
+  let query = Model.findOne(filter);
+  if (sort) query = query.sort(sort);
+  const account = await query.select('+pinHash +pinFailedAttempts +pinLockedUntil');
+  const now = new Date();
+  const pinMatches = await bcrypt.compare(pin, account?.pinHash || DUMMY);
+  if (account?.pinLockedUntil && account.pinLockedUntil <= now) {
+    await Model.updateOne(
+      { _id: account._id, pinLockedUntil: { $lte: now } },
+      { $set: { pinFailedAttempts: 0 }, $unset: { pinLockedUntil: 1 } }
+    );
+    account.pinFailedAttempts = 0;
+    account.pinLockedUntil = undefined;
+  }
+  const locked = account?.pinLockedUntil && account.pinLockedUntil > now;
+  if (!account || !account.pinHash || locked || !pinMatches) {
+    if (account?.pinHash && !locked) {
+      const failed = await Model.findByIdAndUpdate(
+        account._id,
+        { $inc: { pinFailedAttempts: 1 } },
+        { new: true }
+      ).select('+pinFailedAttempts');
+      if (failed && failed.pinFailedAttempts >= 5) {
+        await Model.updateOne(
+          { _id: account._id },
+          { $set: { pinLockedUntil: new Date(Date.now() + 15 * 60_000) } }
+        );
+      }
+    }
+    throw fail(401, failureMessage);
+  }
+
+  await Model.updateOne(
+    { _id: account._id },
+    { $set: { pinFailedAttempts: 0 }, $unset: { pinLockedUntil: 1 } }
+  );
+  return account;
+}
+
+async function getFacultyLoginUser(facultyId, email) {
+  let user = await User.findOne({ email });
+  if (user && (user.role !== 'faculty' || !user.active)) {
+    throw fail(403, 'This faculty account is inactive or is not eligible for faculty login.');
+  }
+  const department = user ? null : await Department.findById(facultyId.department).select('name').lean();
+  if (!user && (!department || await User.exists({ instId: email }))) {
+    throw fail(409, 'This Faculty ID cannot be linked to an account. Contact your HOD.');
+  }
+  if (!user) {
+    try {
+      user = await User.create({
+        name: facultyId.name,
+        email,
+        passwordHash: await bcrypt.hash(crypto.randomBytes(48).toString('hex'), 12),
+        role: 'faculty',
+        campus: facultyId.campus,
+        department: facultyId.department,
+        departmentName: department.name,
+        phone: facultyId.mobile,
+        active: true
+      });
+    } catch (error) {
+      if (error.code !== 11000) throw error;
+      user = await User.findOne({ email });
+      if (!user || user.role !== 'faculty' || !user.active) {
+        throw fail(409, 'This email is already assigned to another account. Contact your HOD.');
+      }
+    }
+  }
+  return user;
+}
 
 r.get('/register/options', ah(async (req, res) => {
   const campus = req.query.campus;
@@ -299,6 +422,20 @@ const requestStaffRegistrationOtp = role => ah(async (req, res) => {
 
 r.post('/register/faculty/request-otp', registrationLimiter, validate(staffRegistrationSchema), requestStaffRegistrationOtp('faculty'));
 
+r.post('/hod/quick-login', hodQuickLoginLimiter, validate(hodQuickLoginSchema), ah(async (req, res) => {
+  const { email, pin } = req.body;
+  const hodId = await verifyLoginPin(HodId, { instId: email }, pin, 'Invalid HOD email or PIN.');
+  const user = await getHodLoginUser(hodId, email);
+  setSession(res, user);
+  req.user = user;
+  audit(req, 'hod.login', 'User', user._id, null, {
+    hodId: String(hodId._id),
+    campus: hodId.campus,
+    departmentName: hodId.departmentName
+  });
+  res.json({ success: true, data: user.toSafe() });
+}));
+
 r.post('/hod/request-otp', hodLoginRequestLimiter, validate(emailSchema), ah(async (req, res) => {
   const email = req.body.email;
   const hodId = await HodId.findOne({ instId: email });
@@ -432,6 +569,26 @@ r.post('/hod/verify-otp', hodLoginVerificationLimiter, validate(otpSchema), ah(a
     hodId: String(hodId._id),
     campus: hodId.campus,
     departmentName: hodId.departmentName
+  });
+  res.json({ success: true, data: user.toSafe() });
+}));
+
+r.post('/faculty/quick-login', facultyQuickLoginLimiter, validate(facultyQuickLoginSchema), ah(async (req, res) => {
+  const { email, pin } = req.body;
+  const facultyId = await verifyLoginPin(
+    HodFacultyId,
+    { email },
+    pin,
+    'Invalid faculty email or PIN.',
+    { createdAt: 1, _id: 1 }
+  );
+  const user = await getFacultyLoginUser(facultyId, email);
+  setSession(res, user);
+  req.user = user;
+  audit(req, 'faculty.login', 'User', user._id, null, {
+    facultyId: String(facultyId._id),
+    campus: facultyId.campus,
+    department: String(facultyId.department)
   });
   res.json({ success: true, data: user.toSafe() });
 }));
