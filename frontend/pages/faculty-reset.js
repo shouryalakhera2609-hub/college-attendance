@@ -16,12 +16,13 @@ export async function render(root, { user }) {
       body: html`<form class="form">
         <p>This permanently deletes your faculty data and every faculty member’s attendance history for subjects saved by you. This cannot be undone.</p>
         <label>Type <strong>RESET</strong> to confirm<input data-reset-confirmation autocomplete="off" maxlength="10" required></label>
-        <div class="hod-file-actions"><button class="btn" type="button" data-cancel-reset>Cancel</button><button class="btn danger" type="submit" data-confirm-reset disabled>Reset all faculty data</button></div>
+        <div class="hod-file-actions"><button class="btn" type="button" data-cancel-reset>Cancel</button><button class="btn danger" type="button" data-confirm-reset disabled>Reset all faculty data</button></div>
       </form>`
     });
     const form = confirmation.el.querySelector('form');
     const input = form.querySelector('[data-reset-confirmation]');
     const confirmButton = form.querySelector('[data-confirm-reset]');
+    let resetting = false;
     const updateConfirmButton = () => {
       confirmButton.disabled = input.value.trim().toUpperCase() !== 'RESET';
     };
@@ -31,9 +32,9 @@ export async function render(root, { user }) {
     input.addEventListener('keyup', updateConfirmButton);
     updateConfirmButton();
     requestAnimationFrame(updateConfirmButton);
-    form.onsubmit = async event => {
-      event.preventDefault();
-      if (input.value.trim().toUpperCase() !== 'RESET') return;
+    const resetData = async () => {
+      if (resetting || input.value.trim().toUpperCase() !== 'RESET') return;
+      resetting = true;
       confirmButton.disabled = true;
       confirmButton.textContent = 'Resetting...';
       try {
@@ -46,9 +47,15 @@ export async function render(root, { user }) {
         location.hash = '#/faculty/dashboard';
       } catch (error) {
         toast(error.message, 'error');
+        resetting = false;
         confirmButton.disabled = false;
         confirmButton.textContent = 'Reset all faculty data';
       }
+    };
+    confirmButton.onclick = resetData;
+    form.onsubmit = event => {
+      event.preventDefault();
+      resetData();
     };
   };
 }
