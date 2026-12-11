@@ -32,12 +32,10 @@ const normalizeSubmittedBatch = value => {
 const batchAliases = value => {
   const normalized = normalizeSubmittedBatch(value);
   if (!normalized) return [];
-  const aliases = new Set([normalized]);
-  const match = normalized.match(/^([DT]?)(\d{1,2})$/i);
-  if (match) aliases.add(match[2]);
-  aliases.add(`T${match?.[2] || normalized}`);
-  aliases.add(`D${match?.[2] || normalized}`);
-  return [...aliases].filter(alias => alias);
+  if (/^\d{1,2}$/.test(normalized)) {
+    return [`T${normalized}`, normalized];
+  }
+  return [normalized];
 };
 
 const nameHeaders = new Set([

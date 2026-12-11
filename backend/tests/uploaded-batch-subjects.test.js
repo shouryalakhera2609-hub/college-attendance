@@ -53,3 +53,18 @@ test('matches numeric batch aliases and preserves aptitude(1)', () => {
     { code: 'Aptitude', name: 'Aptitude', originalName: 'Aptitude(1)', trainingLecture: true, department: 'Computer Science', batch: 'T1' }
   ]);
 });
+
+test('does not mix D1 and T1 when searching by an exact batch', () => {
+  const files = [
+    file('department-csv', 'department.csv', [
+      'Section,Subject 1',
+      'Section D1,CS501 (D1)'
+    ].join('\r\n')),
+    file('training-csv', 'training.csv', [
+      'Section,Subject 1',
+      'Section T1,Communication (T1)'
+    ].join('\r\n'))
+  ];
+  assert.deepEqual(uploadedBatchSubjectsFromFiles({ files, batches: ['d1'] }).map(subject => subject.code), ['CS501']);
+  assert.deepEqual(uploadedBatchSubjectsFromFiles({ files, batches: ['t1'] }).map(subject => subject.code), ['Communication']);
+});

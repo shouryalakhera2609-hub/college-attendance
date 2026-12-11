@@ -5,6 +5,12 @@ const { spreadsheetRows, writeSpreadsheetRows } = require('../utils/excel');
 const spreadsheetDiff = require('../utils/spreadsheetDiff');
 const HodFileUpload = require('../models/HodFileUpload');
 const HodFacultyId = require('../models/HodFacultyId');
+const FacultyLoginOtp = require('../models/FacultyLoginOtp');
+const {
+  findFacultyIdUser,
+  assertFacultyEmailAvailable,
+  synchronizeFacultyIdUser
+} = require('../utils/facultyIdUser');
 const { backfillHodFileCampuses } = require('../utils/hodFileCampus');
 const { uploadedSubjectsFromFiles, uploadedBatchDataFromFiles, branchMatches } = require('../utils/uploadedSubjects');
 const {
@@ -945,6 +951,18 @@ r.patch('/faculty-ids/:id', validate(z.object({
   }).select('+pinHash');
   if (!row) throw fail(404, 'Faculty ID not found in your department.');
   if (!row.pinHash && !pinHash) throw fail(400, 'Set a login PIN for this faculty ID.');
+  const linkedFaculty = await findFacultyIdUser(row, {
+    campus,
+    department: req.user.department
+  });
+  await assertFacultyEmailAvailable(req.body.email, linkedFaculty?._id, {
+    campus,
+    department: req.user.department
+  });
+  if (linkedFaculty && await HodFacultyId.exists({
+    _id: { $ne: row._id },
+    facultyUser: linkedFaculty._id
+  })) throw fail(409, 'This faculty account is already linked to another faculty ID.');
   if (await HodFacultyId.exists({
     _id: { $ne: row._id },
     campus,
@@ -961,6 +979,7 @@ r.patch('/faculty-ids/:id', validate(z.object({
   row.name = req.body.name;
   row.email = req.body.email;
   row.mobile = req.body.mobile;
+  row.facultyUser = linkedFaculty?._id;
   if (pinHash) {
     row.pinHash = pinHash;
     row.pinFailedAttempts = 0;
@@ -970,26 +989,26 @@ r.patch('/faculty-ids/:id', validate(z.object({
     await row.save();
   } catch (error) {
     if (error.code === 11000) {
+      if (error.keyPattern?.facultyUser || error.keyValue?.facultyUser) {
+        throw fail(409, 'This faculty account is already linked to another faculty ID.');
+      }
       throw fail(409, error.keyPattern?.mobile || error.keyValue?.mobile
         ? 'This mobile number is already saved in your department.'
         : 'This email is already saved in your department.');
     }
     throw error;
   }
-  audit(req, 'hod.faculty-id.update', 'HodFacultyId', row._id, before, {
+  if (linkedFaculty) {
+    await synchronizeFacultyIdUser(linkedFaculty, row, { forceTokenVersion: Boolean(pinHash) });
+  }
+  if (before.email !== row.email) await FacultyLoginOtp.deleteOne({ facultyId: row._id });
+  await audit(req, 'hod.faculty-id.update', 'HodFacultyId', row._id, before, {
     name: row.name,
     email: row.email,
     mobile: row.mobile,
     campus,
     department: String(req.user.department)
   });
-  if (pinHash) {
-    const linkedFaculty = await U.findOne({ email: before.email, role: 'faculty' });
-    if (linkedFaculty) {
-      linkedFaculty.tokenVersion += 1;
-      await linkedFaculty.save();
-    }
-  }
   res.json({ success: true, data: { id: String(row._id), name: row.name, email: row.email, mobile: row.mobile } });
 }));
 r.delete('/faculty-ids/:id', ah(async (req, res) => {

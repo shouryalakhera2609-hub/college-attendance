@@ -13,10 +13,12 @@ test('faculty can quick-login with the PIN saved by their HOD', async () => {
   const originalFindOne = HodFacultyId.findOne;
   const originalUpdateOne = HodFacultyId.updateOne;
   const originalUserFindOne = User.findOne;
+  const originalUserExists = User.exists;
   const originalAuditCreate = AuditLog.create;
   const facultyId = {
     _id: 'faculty-id',
-    name: 'Faculty Member',
+    facultyUser: 'user-id',
+    name: 'Updated Faculty Member',
     email: 'faculty@example.com',
     campus: 'BIRT',
     department: 'department-id',
@@ -27,9 +29,16 @@ test('faculty can quick-login with the PIN saved by their HOD', async () => {
   const user = {
     _id: 'user-id',
     id: 'user-id',
-    email: facultyId.email,
+    email: 'old-faculty@example.com',
+    instId: 'old-faculty@example.com',
+    name: 'Original Faculty Member',
+    phone: '0987654321',
     role: 'faculty',
     active: true,
+    campus: facultyId.campus,
+    department: facultyId.department,
+    tokenVersion: 0,
+    save: async () => {},
     toSafe: () => ({ id: 'user-id', role: 'faculty' })
   };
   process.env.JWT_SECRET = 'test-secret-with-at-least-32-characters';
@@ -38,7 +47,8 @@ test('faculty can quick-login with the PIN saved by their HOD', async () => {
     select: async () => facultyId
   });
   HodFacultyId.updateOne = async () => ({ acknowledged: true });
-  User.findOne = async () => user;
+  User.findOne = async filter => filter._id === user._id ? user : null;
+  User.exists = async () => false;
   AuditLog.create = async () => ({});
 
   const app = express();
@@ -57,11 +67,18 @@ test('faculty can quick-login with the PIN saved by their HOD', async () => {
     assert.equal(response.status, 200);
     assert.deepEqual((await response.json()).data, { id: 'user-id', role: 'faculty' });
     assert.match(response.headers.get('set-cookie') || '', /ca_token=/);
+    assert.equal(user._id, 'user-id');
+    assert.equal(user.email, facultyId.email);
+    assert.equal(user.name, facultyId.name);
+    assert.equal(user.phone, facultyId.mobile);
+    assert.equal(user.instId, facultyId.email);
+    assert.equal(user.tokenVersion, 1);
   } finally {
     await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
     HodFacultyId.findOne = originalFindOne;
     HodFacultyId.updateOne = originalUpdateOne;
     User.findOne = originalUserFindOne;
+    User.exists = originalUserExists;
     AuditLog.create = originalAuditCreate;
     if (previousSecret === undefined) delete process.env.JWT_SECRET;
     else process.env.JWT_SECRET = previousSecret;

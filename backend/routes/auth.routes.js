@@ -22,6 +22,11 @@ const resolveHodDepartment = require('../utils/hodDepartment');
 const HodFileUpload = require('../models/HodFileUpload');
 const { backfillHodFileCampuses } = require('../utils/hodFileCampus');
 const { normalizeRosterValue, attendanceSectionFromEnrollment, parseStudentRosterFile } = require('../utils/studentRoster');
+const {
+  findFacultyIdUser,
+  assertFacultyEmailAvailable,
+  synchronizeFacultyIdUser
+} = require('../utils/facultyIdUser');
 const DUMMY = bcrypt.hashSync('timing-equalizer', 12);
 const limiter = rateLimit({ windowMs: 15 * 60000, limit: 10, standardHeaders: true, legacyHeaders: false, message: { success: false, message: 'Too many attempts. Try again later.' } });
 const studentRosterLoginLimiter = rateLimit({ windowMs: 15 * 60000, limit: 5, standardHeaders: true, legacyHeaders: false, message: { success: false, message: 'Too many student sign-in attempts. Try again later.' } });
@@ -182,15 +187,21 @@ async function verifyLoginPin(Model, filter, pin, failureMessage, sort) {
 }
 
 async function getFacultyLoginUser(facultyId, email) {
-  let user = await User.findOne({ email });
-  if (user && (user.role !== 'faculty' || !user.active)) {
+  let user = await findFacultyIdUser(facultyId, {
+    campus: facultyId.campus,
+    department: facultyId.department
+  });
+  if (user && (user.role !== 'faculty' || !user.active
+      || user.campus !== facultyId.campus
+      || String(user.department) !== String(facultyId.department))) {
     throw fail(403, 'This faculty account is inactive or is not eligible for faculty login.');
   }
   const department = user ? null : await Department.findById(facultyId.department).select('name').lean();
-  if (!user && (!department || await User.exists({ instId: email }))) {
+  if (!user && !department) {
     throw fail(409, 'This Faculty ID cannot be linked to an account. Contact your HOD.');
   }
   if (!user) {
+    await assertFacultyEmailAvailable(email);
     try {
       user = await User.create({
         name: facultyId.name,
@@ -205,11 +216,21 @@ async function getFacultyLoginUser(facultyId, email) {
       });
     } catch (error) {
       if (error.code !== 11000) throw error;
-      user = await User.findOne({ email });
-      if (!user || user.role !== 'faculty' || !user.active) {
+      user = await User.findOne({
+        email,
+        role: 'faculty',
+        campus: facultyId.campus,
+        department: facultyId.department
+      });
+      if (!user || !user.active) {
         throw fail(409, 'This email is already assigned to another account. Contact your HOD.');
       }
     }
+  }
+  await synchronizeFacultyIdUser(user, facultyId);
+  if (String(facultyId.facultyUser || '') !== String(user._id)) {
+    facultyId.facultyUser = user._id;
+    await facultyId.save();
   }
   return user;
 }
@@ -660,14 +681,21 @@ r.post('/faculty/verify-otp', facultyLoginVerificationLimiter, validate(otpSchem
     throw fail(400, invalidMessage);
   }
 
-  let user = await User.findOne({ email });
+  const user = await findFacultyIdUser(facultyId, {
+    campus: facultyId.campus,
+    department: facultyId.department
+  });
   if (user && (user.role !== 'faculty' || !user.active)) {
     throw fail(403, 'This faculty account is inactive or is not eligible for faculty login.');
   }
   const department = user ? null : await Department.findById(facultyId.department).select('name').lean();
-  if (!user && (!department || await User.exists({ instId: email }))) {
+  if (!user && !department) {
     throw fail(409, 'This Faculty ID cannot be linked to an account. Contact your HOD.');
   }
+  await assertFacultyEmailAvailable(email, user?._id, {
+    campus: facultyId.campus,
+    department: facultyId.department
+  });
   const consumed = await FacultyLoginOtp.findOneAndDelete({
     _id: challenge._id,
     facultyId: facultyId._id,
@@ -678,35 +706,15 @@ r.post('/faculty/verify-otp', facultyLoginVerificationLimiter, validate(otpSchem
   });
   if (!consumed) throw fail(400, invalidMessage);
 
-  if (!user) {
-    try {
-      user = await User.create({
-        name: facultyId.name,
-        email,
-        passwordHash: await bcrypt.hash(crypto.randomBytes(48).toString('hex'), 12),
-        role: 'faculty',
-        campus: facultyId.campus,
-        department: facultyId.department,
-        departmentName: department.name,
-        phone: facultyId.mobile,
-        active: true
-      });
-    } catch (error) {
-      if (error.code !== 11000) throw error;
-      user = await User.findOne({ email });
-      if (!user || user.role !== 'faculty' || !user.active) {
-        throw fail(409, 'This email is already assigned to another account. Contact your HOD.');
-      }
-    }
-  }
-  setSession(res, user);
-  req.user = user;
-  audit(req, 'faculty.login', 'User', user._id, null, {
+  const loginUser = await getFacultyLoginUser(facultyId, email);
+  setSession(res, loginUser);
+  req.user = loginUser;
+  audit(req, 'faculty.login', 'User', loginUser._id, null, {
     facultyId: String(facultyId._id),
     campus: facultyId.campus,
     department: String(facultyId.department)
   });
-  res.json({ success: true, data: user.toSafe() });
+  res.json({ success: true, data: loginUser.toSafe() });
 }));
 
 r.post('/password/request-reset', passwordResetRequestLimiter, validate(passwordResetRequestSchema), ah(async (req, res) => {
